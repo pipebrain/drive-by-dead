@@ -49,6 +49,7 @@ async function boot() {
   const btnModeToggle = document.getElementById('btnModeToggle');
   const btnCamera = document.getElementById('btnCamera');
   const btnEnterVR = document.getElementById('btnEnterVR');
+  const gamepadBadge = document.getElementById('gamepadBadge');
   const chkSymmetry = document.getElementById('chkSymmetry');
   const btnUndo = document.getElementById('btnUndo');
   const btnQuicksave = document.getElementById('btnQuicksave');
@@ -844,12 +845,219 @@ async function boot() {
     }
   });
 
-  function readDriveControls(xrInputSources) {
+  // --- USB-C / HTML5 Standard Gamepad Controller + Dual-Rumble Haptics ---
+  const PRESET_ORDER = [
+    'yard_skate',
+    'cantilever_noodle',
+    'stilt_tower',
+    'half_track',
+    'doom_dozer',
+    'sidecar_weirdo',
+  ];
+  const TOOL_ORDER = [
+    'move', 'extrude', 'wheel', 'suspension', 'tire', 'track',
+    'cab', 'motor', 'weight', 'chain', 'steer', 'delete',
+  ];
+  let currentPresetIdx = 0;
+  const padLatches = {};
+  let activePadIndex = null;
+  let lastRumbleMs = 0;
+  let prevBrokenCount = 0;
+
+  function cleanPadName(id) {
+    if (!id) return 'USB GAMEPAD';
+    const stripped = id.replace(/\s*\([^)]*\)/g, '').trim();
+    return (stripped.length > 22 ? stripped.slice(0, 22) + '…' : stripped) || 'USB GAMEPAD';
+  }
+
+  function applyDeadzoneCurve(val, dz = 0.11, exp = 1.35) {
+    const a = Math.abs(val);
+    if (a <= dz) return 0;
+    const norm = Math.min(1, (a - dz) / (1 - dz));
+    return Math.sign(val) * Math.pow(norm, exp);
+  }
+
+  function pulseGamepadRumble(gp, strong, weak, durationMs) {
+    const act = gp?.vibrationActuator;
+    if (!act || typeof act.playEffect !== 'function') return;
+    act.playEffect('dual-rumble', {
+      startDelay: 0,
+      duration: durationMs,
+      strongMagnitude: clamp(strong, 0, 1),
+      weakMagnitude: clamp(weak, 0, 1),
+    }).catch(() => {});
+  }
+
+  function updateGamepadBadge(gp, hasInput) {
+    if (!gamepadBadge) return;
+    if (!gp) {
+      gamepadBadge.textContent = 'PAD: PRESS BUTTON';
+      gamepadBadge.classList.remove('connected', 'active-input');
+      return;
+    }
+    gamepadBadge.textContent = `PAD: ${cleanPadName(gp.id).toUpperCase()}`;
+    gamepadBadge.classList.add('connected');
+    gamepadBadge.classList.toggle('active-input', !!hasInput);
+  }
+
+  window.addEventListener('gamepadconnected', (e) => {
+    activePadIndex = e.gamepad.index;
+    updateGamepadBadge(e.gamepad, true);
+    pulseGamepadRumble(e.gamepad, 0.45, 0.75, 110);
+    flashBanner(`USB-C CONTROLLER READY: ${cleanPadName(e.gamepad.id)}`, false);
+  });
+
+  window.addEventListener('gamepaddisconnected', (e) => {
+    if (activePadIndex === e.gamepad.index) activePadIndex = null;
+    updateGamepadBadge(null, false);
+    flashBanner('Gamepad disconnected', true);
+  });
+
+  function getActiveUsbGamepad() {
+    if (!navigator.getGamepads) return null;
+    const pads = navigator.getGamepads();
+    if (!pads) return null;
+    if (activePadIndex != null && pads[activePadIndex]?.connected) {
+      return pads[activePadIndex];
+    }
+    for (const p of pads) {
+      if (p && p.connected) {
+        activePadIndex = p.index;
+        return p;
+      }
+    }
+    return null;
+  }
+
+  function latchButton(name, pressed, action) {
+    if (pressed && !padLatches[name]) {
+      padLatches[name] = true;
+      action();
+    } else if (!pressed) {
+      padLatches[name] = false;
+    }
+  }
+
+  function pollUsbGamepadFrame(dtSec) {
+    const gp = getActiveUsbGamepad();
+    if (!gp) {
+      updateGamepadBadge(null, false);
+      return null;
+    }
+
+    const b = gp.buttons || [];
+    const ax = gp.axes || [];
+    const btnPressed = (i) => !!(b[i] && (b[i].pressed || b[i].value > 0.55));
+    const btnVal = (i) => (b[i] ? b[i].value : 0);
+
+    // Edge-triggered global actions (work in both Build & Drive!)
+    latchButton('start', btnPressed(9), () => toggleBuildDrive());
+    latchButton('back', btnPressed(8), () => returnToBay());
+    latchButton('camY', btnPressed(3), () => cycleCamera());
+    latchButton('saveX', btnPressed(2), () => doQuicksave());
+    latchButton('loadB', btnPressed(1), () => doQuickload());
+    latchButton('r3', btnPressed(11), () => {
+      cam.cabLookYaw = 0;
+      cam.cabLookPitch = -0.05;
+      cam.yaw = 0.62;
+      cam.pitch = 0.34;
+    });
+
+    // LB / RB preset cycling in Build mode
+    if (uiState.mode === 'build') {
+      latchButton('lb', btnPressed(4), () => {
+        currentPresetIdx = (currentPresetIdx - 1 + PRESET_ORDER.length) % PRESET_ORDER.length;
+        sim.load_preset(PRESET_ORDER[currentPresetIdx]);
+        syncLabInputsFromBlueprint(JSON.parse(sim.state_json()).blueprint);
+        refreshSnapshot(true);
+      });
+      latchButton('rb', btnPressed(5), () => {
+        currentPresetIdx = (currentPresetIdx + 1) % PRESET_ORDER.length;
+        sim.load_preset(PRESET_ORDER[currentPresetIdx]);
+        syncLabInputsFromBlueprint(JSON.parse(sim.state_json()).blueprint);
+        refreshSnapshot(true);
+      });
+      latchButton('dleft', btnPressed(14), () => {
+        const idx = (TOOL_ORDER.indexOf(uiState.tool) - 1 + TOOL_ORDER.length) % TOOL_ORDER.length;
+        selectTool(TOOL_ORDER[idx]);
+      });
+      latchButton('dright', btnPressed(15), () => {
+        const idx = (TOOL_ORDER.indexOf(uiState.tool) + 1) % TOOL_ORDER.length;
+        selectTool(TOOL_ORDER[idx]);
+      });
+      if (btnPressed(12)) cam.dist = clamp(cam.dist - 5.5 * dtSec, 2.5, 16.0);
+      if (btnPressed(13)) cam.dist = clamp(cam.dist + 5.5 * dtSec, 2.5, 16.0);
+    }
+
+    // Right Stick smooth camera look (1st-person Biostasis Cab head-turn OR 3D Orbit!)
+    const lookX = applyDeadzoneCurve(ax[2] || 0, 0.12, 1.25);
+    const lookY = applyDeadzoneCurve(ax[3] || 0, 0.12, 1.25);
+    if (Math.abs(lookX) > 0 || Math.abs(lookY) > 0) {
+      if (uiState.camMode === 'cab') {
+        cam.cabLookYaw = clamp(cam.cabLookYaw - lookX * 2.4 * dtSec, -1.45, 1.45);
+        cam.cabLookPitch = clamp(cam.cabLookPitch - lookY * 1.9 * dtSec, -0.75, 0.65);
+      } else {
+        cam.yaw -= lookX * 2.4 * dtSec;
+        cam.pitch = clamp(cam.pitch + lookY * 1.8 * dtSec, 0.06, 1.38);
+      }
+    }
+
+    // Analog Driving Inputs: RT (7) = Throttle, LT (6) = Brake/Reverse, L-Stick X (0) = Steer, A (0)/RB (5) = Drift
+    const stickSteer = applyDeadzoneCurve(ax[0] || 0, 0.10, 1.35);
+    const dpadSteer = (uiState.mode === 'drive')
+      ? ((btnPressed(15) ? 1 : 0) - (btnPressed(14) ? 1 : 0))
+      : 0;
+    const steer = Math.abs(stickSteer) >= Math.abs(dpadSteer) ? stickSteer : dpadSteer;
+
+    const rt = btnVal(7);
+    const lt = btnVal(6);
+    const dpadGas = (uiState.mode === 'drive' && btnPressed(12)) ? 1 : 0;
+    const dpadBrake = (uiState.mode === 'drive' && btnPressed(13)) ? 1 : 0;
+    const throttle = clamp(Math.max(rt, dpadGas), 0, 1);
+    const brake = clamp(Math.max(lt, dpadBrake), 0, 1);
+    const handbrake = uiState.mode === 'drive' && (btnPressed(0) || btnPressed(5));
+
+    const anyActivity = throttle > 0.04 || brake > 0.04 || Math.abs(steer) > 0.04
+      || Math.abs(lookX) > 0.04 || Math.abs(lookY) > 0.04 || handbrake;
+    updateGamepadBadge(gp, anyActivity);
+
+    // Physical USB-C Dual-Rumble Feedback during Drive!
+    const nowMs = performance.now();
+    if (latestSnap.broken_struts > prevBrokenCount) {
+      pulseGamepadRumble(gp, 1.0, 1.0, 260);
+    }
+    prevBrokenCount = latestSnap.broken_struts || 0;
+
+    if (uiState.mode === 'drive' && nowMs - lastRumbleMs > 75) {
+      const shock = clamp((latestSnap.impact_g - 1.1) / 4.5, 0, 1);
+      const stressBuzz = clamp(((latestSnap.max_stress_ratio || 0) - 0.72) * 2.2, 0, 0.65);
+      const curbOrSlide = (latestSnap.surface_label === 'CURB WASHBOARD' && latestSnap.speed_mps > 1.5)
+        ? 0.35
+        : ((handbrake && latestSnap.speed_mps > 3.0) ? 0.25 : 0);
+      const strong = Math.max(shock, latestSnap.rolled_over ? 0.35 : 0);
+      const weak = Math.max(stressBuzz, curbOrSlide, throttle * 0.08);
+      if (strong > 0.05 || weak > 0.07) {
+        pulseGamepadRumble(gp, strong, weak, 85);
+        lastRumbleMs = nowMs;
+      }
+    }
+
+    return { throttle, brake, steer, handbrake };
+  }
+
+  function readDriveControls(xrInputSources, usbPadCtrl) {
     let throttle = (keys.has('w') || keys.has('arrowup')) ? 1 : 0;
     let brake = (keys.has('s') || keys.has('arrowdown')) ? 1 : 0;
     let steer = ((keys.has('d') || keys.has('arrowright')) ? 1 : 0)
               - ((keys.has('a') || keys.has('arrowleft')) ? 1 : 0);
     let handbrake = keys.has(' ');
+
+    if (usbPadCtrl) {
+      throttle = Math.max(throttle, usbPadCtrl.throttle);
+      brake = Math.max(brake, usbPadCtrl.brake);
+      if (Math.abs(usbPadCtrl.steer) > Math.abs(steer)) steer = usbPadCtrl.steer;
+      if (usbPadCtrl.handbrake) handbrake = true;
+    }
 
     if (xrInputSources) {
       for (const src of xrInputSources) {
@@ -887,6 +1095,7 @@ async function boot() {
   function stepSimulation(now, xrInputs) {
     const dt = Math.min(0.05, (now - lastTime) / 1000);
     lastTime = now;
+    const usbPadCtrl = pollUsbGamepadFrame(dt);
     accum += dt;
     const fixedDt = 1 / 120;
     const ticks = Math.floor(accum / fixedDt);
@@ -894,7 +1103,7 @@ async function boot() {
       accum -= ticks * fixedDt;
       const isDriving = uiState.mode === 'drive';
       const ctrl = isDriving
-        ? readDriveControls(xrInputs)
+        ? readDriveControls(xrInputs, usbPadCtrl)
         : { throttle: 0, brake: 0, steer: 0, handbrake: false };
       sim.step_ticks(ticks, ctrl.throttle, ctrl.brake, ctrl.steer, ctrl.handbrake, isDriving);
       refreshSnapshot(false);

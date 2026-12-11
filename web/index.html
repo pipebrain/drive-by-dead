@@ -23,6 +23,9 @@
       <button id="btnEnterVR" type="button" class="btn-vr" hidden>
         ENTER QUEST VR
       </button>
+      <span id="gamepadBadge" class="pad-badge" title="Plug in USB-C Gamepad and press any button to activate">
+        PAD: PRESS BUTTON
+      </span>
     </div>
 
     <div class="quick-actions">
@@ -157,7 +160,8 @@
       </div>
       <textarea id="txtJson" rows="4" spellcheck="false" placeholder="Blueprint or Quicksave JSON…"></textarea>
       <div class="controls-mini">
-        <b>Drive:</b> WASD / Arrows · <b>Drift:</b> Space · <b>Cam:</b> C · <b>Bay/Drive:</b> Enter · <b>Save/Load:</b> Q / R
+        <b>Keyboard:</b> WASD/Arrows · Space=Drift · C=Cam · Enter=Bay/Drive · Q/R=Save/Load<br/>
+        <b>USB-C Pad:</b> RT/LT=Gas/Brake · L-Stick=Steer · R-Stick=Look/Orbit (R3=Center) · A=Drift · Y=Cam · X/B=Save/Load · Start=Drive/Bay · Back=Bay
       </div>
     </details>
   </aside>

@@ -115,6 +115,28 @@ button {
   padding: 5px 10px;
 }
 
+.pad-badge {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 4px 8px;
+  border: 1px dashed #4b5563;
+  color: var(--muted);
+  background: #151923;
+  white-space: nowrap;
+}
+
+.pad-badge.connected {
+  border-style: solid;
+  border-color: var(--green);
+  color: #bbf7d0;
+  background: #0b2215;
+}
+
+.pad-badge.active-input {
+  border-color: var(--cyan);
+  color: #cffafe;
+}
+
 .btn-chip {
   background: #1e2330;
   color: var(--ink);
