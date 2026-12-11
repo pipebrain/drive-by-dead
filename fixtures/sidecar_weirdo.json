@@ -1,0 +1,154 @@
+{
+  "schema_version": 1,
+  "name": "Sidecar Dragster",
+  "symmetry_x": false,
+  "nodes": [
+    {
+      "id": 1,
+      "pos": [
+        -1.25,
+        0.75,
+        0.25
+      ]
+    },
+    {
+      "id": 2,
+      "pos": [
+        0.25,
+        1.0,
+        -0.5
+      ]
+    },
+    {
+      "id": 3,
+      "pos": [
+        1.0,
+        0.75,
+        0.25
+      ]
+    },
+    {
+      "id": 4,
+      "pos": [
+        0.0,
+        0.5,
+        -2.25
+      ]
+    },
+    {
+      "id": 5,
+      "pos": [
+        -1.25,
+        1.0,
+        1.75
+      ]
+    },
+    {
+      "id": 6,
+      "pos": [
+        1.25,
+        1.0,
+        1.75
+      ]
+    }
+  ],
+  "struts": [
+    {
+      "id": 10,
+      "a": 1,
+      "b": 2
+    },
+    {
+      "id": 11,
+      "a": 2,
+      "b": 3
+    },
+    {
+      "id": 12,
+      "a": 2,
+      "b": 4
+    },
+    {
+      "id": 13,
+      "a": 1,
+      "b": 4
+    },
+    {
+      "id": 14,
+      "a": 1,
+      "b": 5
+    },
+    {
+      "id": 15,
+      "a": 3,
+      "b": 6
+    },
+    {
+      "id": 16,
+      "a": 5,
+      "b": 6
+    }
+  ],
+  "mounts": [
+    {
+      "id": 20,
+      "node_id": 1,
+      "kind": "cab"
+    },
+    {
+      "id": 21,
+      "node_id": 2,
+      "kind": "motor"
+    },
+    {
+      "id": 22,
+      "node_id": 3,
+      "kind": "weight"
+    }
+  ],
+  "wheels": [
+    {
+      "id": 30,
+      "node_id": 4,
+      "size": "small"
+    },
+    {
+      "id": 31,
+      "node_id": 5,
+      "size": "monster"
+    },
+    {
+      "id": 32,
+      "node_id": 6,
+      "size": "monster"
+    }
+  ],
+  "chains": [
+    {
+      "motor_id": 21,
+      "wheel_id": 31,
+      "reversed": false
+    },
+    {
+      "motor_id": 21,
+      "wheel_id": 32,
+      "reversed": false
+    }
+  ],
+  "steer_rods": [
+    {
+      "wheel_id": 30,
+      "inverted": false
+    }
+  ],
+  "tracks": [],
+  "cockpit": {
+    "slots": [
+      "biostasis_pod",
+      "radar_hex",
+      "workbench",
+      "panic_box",
+      "empty"
+    ]
+  }
+}

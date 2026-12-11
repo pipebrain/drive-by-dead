@@ -1,0 +1,13 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/dbd-core",
+    "crates/dbd-wasm",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "DRIVE-BY DEAD — Standalone Quest 3 & WebXR arcade vehicle-builder sandbox prototype"
+repository = "https://github.com/pipebrain/drive-by-dead"

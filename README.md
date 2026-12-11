@@ -1,4 +1,10 @@
 # DRIVE-BY DEAD
+
+**Play Prototype v0 Live (Desktop Browser & Meta Quest 3 WebXR):** <https://pipebrain.github.io/drive-by-dead/>  
+**Local Build & Dev Server:** `./tools/build.sh && python3 ./tools/serve.py --port 8765` (add `--https` for LAN Quest 3 testing) · **License:** [MIT](LICENSE)
+
+---
+
 ## Standalone Quest 3 vehicle-builder sandbox handoff
 
 **Status** — Ready for prototype planning. Stages, implementation choices, and numerical gates below are proposals. No prototype build or headset results accompany this handoff.

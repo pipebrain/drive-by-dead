@@ -1,0 +1,225 @@
+{
+  "schema_version": 1,
+  "name": "Doom Dozer Tank",
+  "symmetry_x": true,
+  "nodes": [
+    {
+      "id": 1,
+      "pos": [
+        0.0,
+        0.75,
+        -0.5
+      ]
+    },
+    {
+      "id": 2,
+      "pos": [
+        -0.5,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "id": 3,
+      "pos": [
+        0.5,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "id": 4,
+      "pos": [
+        -1.25,
+        0.75,
+        -1.5
+      ]
+    },
+    {
+      "id": 5,
+      "pos": [
+        1.25,
+        0.75,
+        -1.5
+      ]
+    },
+    {
+      "id": 6,
+      "pos": [
+        -1.25,
+        0.75,
+        0.0
+      ]
+    },
+    {
+      "id": 7,
+      "pos": [
+        1.25,
+        0.75,
+        0.0
+      ]
+    },
+    {
+      "id": 8,
+      "pos": [
+        -1.25,
+        1.0,
+        1.5
+      ]
+    },
+    {
+      "id": 9,
+      "pos": [
+        1.25,
+        1.0,
+        1.5
+      ]
+    }
+  ],
+  "struts": [
+    {
+      "id": 10,
+      "a": 1,
+      "b": 2
+    },
+    {
+      "id": 11,
+      "a": 1,
+      "b": 3
+    },
+    {
+      "id": 12,
+      "a": 2,
+      "b": 3
+    },
+    {
+      "id": 13,
+      "a": 1,
+      "b": 4
+    },
+    {
+      "id": 14,
+      "a": 1,
+      "b": 5
+    },
+    {
+      "id": 15,
+      "a": 4,
+      "b": 6
+    },
+    {
+      "id": 16,
+      "a": 5,
+      "b": 7
+    },
+    {
+      "id": 17,
+      "a": 6,
+      "b": 8
+    },
+    {
+      "id": 18,
+      "a": 7,
+      "b": 9
+    },
+    {
+      "id": 19,
+      "a": 2,
+      "b": 8
+    },
+    {
+      "id": 20,
+      "a": 3,
+      "b": 9
+    }
+  ],
+  "mounts": [
+    {
+      "id": 21,
+      "node_id": 1,
+      "kind": "cab"
+    },
+    {
+      "id": 22,
+      "node_id": 2,
+      "kind": "motor"
+    },
+    {
+      "id": 23,
+      "node_id": 3,
+      "kind": "motor"
+    }
+  ],
+  "wheels": [
+    {
+      "id": 30,
+      "node_id": 4,
+      "size": "standard"
+    },
+    {
+      "id": 31,
+      "node_id": 5,
+      "size": "standard"
+    },
+    {
+      "id": 32,
+      "node_id": 6,
+      "size": "standard"
+    },
+    {
+      "id": 33,
+      "node_id": 7,
+      "size": "standard"
+    },
+    {
+      "id": 34,
+      "node_id": 8,
+      "size": "standard"
+    },
+    {
+      "id": 35,
+      "node_id": 9,
+      "size": "standard"
+    }
+  ],
+  "chains": [
+    {
+      "motor_id": 22,
+      "wheel_id": 34,
+      "reversed": false
+    },
+    {
+      "motor_id": 23,
+      "wheel_id": 35,
+      "reversed": false
+    }
+  ],
+  "steer_rods": [],
+  "tracks": [
+    {
+      "id": 40,
+      "wheel_ids": [
+        30,
+        32,
+        34
+      ]
+    },
+    {
+      "id": 41,
+      "wheel_ids": [
+        31,
+        33,
+        35
+      ]
+    }
+  ],
+  "cockpit": {
+    "slots": [
+      "biostasis_pod",
+      "radar_hex",
+      "workbench",
+      "panic_box",
+      "empty"
+    ]
+  }
+}
