@@ -1,6 +1,8 @@
 use crate::blueprint::{DiffKind, SuspensionKind, TireKind, WheelSize};
 use crate::math::Vec3;
 use crate::terrain::{SurfaceId, TerrainSample};
+use crate::world_props::RapierWorld;
+use rapier3d::prelude::RigidBodyHandle;
 
 /// Result of a 3D Volumetric Cylinder-Torus wheel ground contact query across width W and radius R.
 #[derive(Debug, Clone, Copy)]
@@ -20,9 +22,11 @@ pub struct Contact3D {
     pub camber_rad: f32,
     /// Lateral contact-patch shoulder shift in wheel local axle coords [-W/2 .. +W/2]
     pub shoulder_offset_m: f32,
+    /// Dynamic rigid-body prop underneath the tire (e.g. fallen workshop steel beam or bollard)
+    pub hit_prop_body: Option<RigidBodyHandle>,
 }
 
-/// Sample a 3x3 volumetric rounded-shoulder cylinder/torus across width `W` and rolling arc `R`.
+/// Sample a volumetric rounded-shoulder cylinder/torus across width `W` and rolling arc `R`.
 #[allow(clippy::too_many_arguments)]
 pub fn sample_cylinder_torus_3d<F>(
     anchor_world: Vec3,
@@ -37,8 +41,44 @@ pub fn sample_cylinder_torus_3d<F>(
 where
     F: Fn(f32, f32) -> TerrainSample,
 {
-    const ARC_ANGLES: [f32; 3] = [-0.40, 0.0, 0.40];
+    sample_cylinder_torus_3d_with_props(
+        anchor_world,
+        susp_up,
+        wheel_fwd,
+        wheel_axle,
+        rest_len,
+        radius,
+        width,
+        terrain,
+        None,
+    )
+}
+
+/// Sample 3D volumetric tire footprint against both analytic terrain and dynamic Rapier rubble props.
+#[allow(clippy::too_many_arguments)]
+pub fn sample_cylinder_torus_3d_with_props<F>(
+    anchor_world: Vec3,
+    susp_up: Vec3,
+    wheel_fwd: Vec3,
+    wheel_axle: Vec3,
+    rest_len: f32,
+    radius: f32,
+    width: f32,
+    terrain: &F,
+    rapier_world: Option<&RapierWorld>,
+) -> Contact3D
+where
+    F: Fn(f32, f32) -> TerrainSample,
+{
+    const ARC_BASE: [f32; 3] = [-0.40, 0.0, 0.40];
+    const ARC_RUBBLE: [f32; 5] = [-0.78, -0.40, 0.0, 0.40, 0.78];
     const LAT_SLICES: [f32; 3] = [-1.0, 0.0, 1.0];
+
+    let arc_angles: &[f32] = if rapier_world.is_some() {
+        &ARC_RUBBLE
+    } else {
+        &ARC_BASE
+    };
 
     let half_w = 0.5 * width;
     // Rounded toroidal tire crown drop at the outer shoulders so upright travel rides center tread,
@@ -51,24 +91,41 @@ where
     let mut weighted_lat = 0.0_f32;
     let mut weight_sum = 0.0_f32;
     let mut best_surface = SurfaceId::ServiceBay;
+    let mut best_prop: Option<RigidBodyHandle> = None;
 
     let hub_at_full_droop = anchor_world - susp_up * rest_len;
+    let probe_top_y = hub_at_full_droop.y + radius * 1.05;
 
     for &s_lat in &LAT_SLICES {
         let lat_off = s_lat * half_w;
         let eff_r = (radius - crown_drop * s_lat * s_lat).max(0.08);
-        for &theta in &ARC_ANGLES {
+        for &theta in arc_angles {
             let rim_vec = wheel_axle * lat_off
                 + wheel_fwd * (eff_r * theta.sin())
                 - susp_up * (eff_r * theta.cos());
             let sample_pt = hub_at_full_droop + rim_vec;
-            let ts = terrain(sample_pt.x, sample_pt.z);
+            let mut ts = terrain(sample_pt.x, sample_pt.z);
+            let mut sample_prop = None;
+            if let Some(rw) = rapier_world {
+                if let Some((prop_y, prop_n, prop_rb)) = rw.sample_rubble_surface(
+                    probe_top_y.max(sample_pt.y + 0.32),
+                    ts.height,
+                    sample_pt.x,
+                    sample_pt.z,
+                ) {
+                    ts.height = prop_y;
+                    ts.normal = prop_n;
+                    ts.surface = SurfaceId::ServiceBay;
+                    sample_prop = Some(prop_rb);
+                }
+            }
             let up_proj = susp_up.y.max(0.25);
             let comp = (ts.height - sample_pt.y) / up_proj;
 
             if comp > best_comp {
                 best_comp = comp;
                 best_surface = ts.surface;
+                best_prop = sample_prop;
             }
             if comp > 0.0 {
                 let w = comp + 0.015;
@@ -96,6 +153,7 @@ where
                 surface: best_surface,
                 camber_rad,
                 shoulder_offset_m: weighted_lat * inv_w,
+                hit_prop_body: best_prop,
             };
         }
     }
@@ -109,6 +167,7 @@ where
         surface: best_surface,
         camber_rad: 0.0,
         shoulder_offset_m: 0.0,
+        hit_prop_body: None,
     }
 }
 

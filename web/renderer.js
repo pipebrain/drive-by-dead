@@ -304,21 +304,13 @@ export class Renderer {
       }
     }
 
-    const rust = [0.58, 0.27, 0.14];
-    const hazard = [0.92, 0.72, 0.10];
+    // Subtle bolted floor anchor plates stay embedded in the concrete pad so when you rip out
+    // a 4.2m steel post, you can see its sheared anchor pad left behind on the bay floor!
+    const anchorPlate = [0.30, 0.32, 0.37];
     for (const sx of [-5.6, 5.6]) {
       for (const sz of [-5.2, 5.2]) {
-        mb.strut([sx, 0, sz], [sx, 4.4, sz], 0.20, rust);
+        mb.orientedBox([sx, 0.018, sz], [0.32, 0, 0], [0, 0.018, 0], [0, 0, 0.32], anchorPlate);
       }
-      mb.strut([sx, 4.3, -5.2], [sx, 4.3, 5.2], 0.18, rust);
-    }
-    mb.strut([-5.6, 4.3, -5.2], [5.6, 4.3, -5.2], 0.22, hazard);
-    mb.strut([-5.6, 4.3, 5.2], [5.6, 4.3, 5.2], 0.22, rust);
-
-    for (let d = 10; d <= 70; d += 10) {
-      const z = -6 - d;
-      const col = (d % 20 === 0) ? hazard : [0.85, 0.88, 0.92];
-      mb.strut([0, 0, z], [0, 1.35, z], 0.14, col);
     }
 
     const gl = this.gl;
@@ -345,6 +337,9 @@ export class Renderer {
       }
     }
 
+    // Destructible Rapier3D 4-Post Service Bay Gantry & Smashable Proving-Yard Bollards
+    this.emitWorldProps(mb, snap);
+
     const fullXform = (localPt) => chassisToWorld(snap, localPt);
     const fullRotVec = (localVec) => quatRotate(snap.rot, localVec);
     this.emitVehicle(mb, snap, fullXform, fullRotVec, 1.0, insideCab, inBuild, uiState);
@@ -357,6 +352,85 @@ export class Renderer {
     gl.bindBuffer(gl.ARRAY_BUFFER, this.dynVbo);
     gl.bufferData(gl.ARRAY_BUFFER, mb.data.subarray(0, mb.len), gl.DYNAMIC_DRAW);
     this.dynCount = mb.len / 6;
+  }
+
+  emitWorldProps(mb, snap) {
+    if (!snap.props || snap.props.length === 0) return;
+
+    const rust = [0.58, 0.27, 0.14];
+    const shearedRust = [0.70, 0.31, 0.15];
+    const darkIron = [0.22, 0.24, 0.28];
+    const hazard = [0.92, 0.72, 0.10];
+    const stripeDark = [0.15, 0.16, 0.19];
+    const whiteSteel = [0.85, 0.88, 0.92];
+    const shearedTip = [0.92, 0.24, 0.16];
+
+    for (const p of snap.props) {
+      const [cx, cy, cz] = p.pos;
+      const [hx, hy, hz] = p.half_extents;
+      const rot = (v) => quatRotate(p.rot, v);
+      const xform = (lx, ly, lz) => {
+        const r = quatRotate(p.rot, [lx, ly, lz]);
+        return [cx + r[0], cy + r[1], cz + r[2]];
+      };
+
+      const ax = rot([hx, 0, 0]);
+      const ay = rot([0, hy, 0]);
+      const az = rot([0, 0, hz]);
+
+      if (p.kind === 'gantry_post') {
+        mb.orientedBox(p.pos, ax, ay, az, p.broken ? shearedRust : rust);
+        // Base & cap steel flange collars (glow red-orange at sheared bolt face when ripped free!)
+        const flangeCol = p.broken ? shearedTip : darkIron;
+        mb.orientedBox(
+          xform(0, -hy + 0.045, 0),
+          rot([hx * 1.24, 0, 0]),
+          rot([0, 0.045, 0]),
+          rot([0, 0, hz * 1.24]),
+          flangeCol
+        );
+        mb.orientedBox(
+          xform(0, hy - 0.045, 0),
+          rot([hx * 1.20, 0, 0]),
+          rot([0, 0.045, 0]),
+          rot([0, 0, hz * 1.20]),
+          darkIron
+        );
+      } else if (p.kind === 'hazard_beam') {
+        mb.orientedBox(p.pos, ax, ay, az, hazard);
+        // Procedural flat-shaded black hazard bands along the 11.6m front lintel (zero textures!)
+        for (let s = -4; s <= 4; s += 2) {
+          mb.orientedBox(
+            xform(s * 1.12, 0, 0),
+            rot([0.42, 0, 0]),
+            rot([0, hy * 1.04, 0]),
+            rot([0, 0, hz * 1.04]),
+            stripeDark
+          );
+        }
+      } else if (p.kind === 'gantry_beam') {
+        mb.orientedBox(p.pos, ax, ay, az, p.broken ? shearedRust : rust);
+        const endCol = p.broken ? shearedTip : darkIron;
+        if (hx > hz) {
+          mb.orientedBox(xform(-hx + 0.10, 0, 0), rot([0.10, 0, 0]), rot([0, hy * 1.12, 0]), rot([0, 0, hz * 1.12]), endCol);
+          mb.orientedBox(xform(hx - 0.10, 0, 0), rot([0.10, 0, 0]), rot([0, hy * 1.12, 0]), rot([0, 0, hz * 1.12]), endCol);
+        } else {
+          mb.orientedBox(xform(0, 0, -hz + 0.10), rot([hx * 1.12, 0, 0]), rot([0, hy * 1.12, 0]), rot([0, 0, 0.10]), endCol);
+          mb.orientedBox(xform(0, 0, hz - 0.10), rot([hx * 1.12, 0, 0]), rot([0, hy * 1.12, 0]), rot([0, 0, 0.10]), endCol);
+        }
+      } else {
+        // Bollards (white steel or hazard gold with dark reflector band near top)
+        const baseCol = p.kind === 'hazard_bollard' ? hazard : whiteSteel;
+        mb.orientedBox(p.pos, ax, ay, az, baseCol);
+        mb.orientedBox(
+          xform(0, hy * 0.58, 0),
+          rot([hx * 1.06, 0, 0]),
+          rot([0, 0.08, 0]),
+          rot([0, 0, hz * 1.06]),
+          stripeDark
+        );
+      }
+    }
   }
 
   emitVehicle(mb, snap, xformPt, rotVec, scale, hideExteriorCab, showHandles, uiState) {

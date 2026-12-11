@@ -1,7 +1,7 @@
 use dbd_core::sim::{TrackTelemetry, WheelTelemetry};
 use dbd_core::{
     analyze_blueprint, sample_proving_yard, AssemblySummary, Blueprint, ControlInput, DiffKind,
-    MountKind, SimWorld, StrutTelemetry, SurfaceId, Vec3, WheelSize, DEFAULT_DT,
+    MountKind, PropTelemetry, SimWorld, StrutTelemetry, SurfaceId, Vec3, WheelSize, DEFAULT_DT,
 };
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -31,6 +31,10 @@ struct LiveSnapshot<'a> {
     permanently_bent: bool,
     wheels: &'a [WheelTelemetry],
     tracks: &'a [TrackTelemetry],
+    props: &'a [PropTelemetry],
+    broken_workshop_joints: usize,
+    broken_gantry_joints: usize,
+    workshop_collapsed: bool,
 }
 
 #[wasm_bindgen]
@@ -73,9 +77,11 @@ impl WasmSim {
         let mut settle_bp = bp;
         settle_bp.tuning.allow_fracture = false; // Show live elastic sag & stress glow on workbench without snapping mid-edit!
         self.world.rebuild_with_blueprint(settle_bp, true);
+        self.world.workshop_breakable = false;
         for _ in 0..settle_steps {
             self.world.step(ControlInput::default(), DEFAULT_DT);
         }
+        self.world.workshop_breakable = true;
         self.world.blueprint.tuning.allow_fracture = saved_frac;
     }
 
@@ -306,11 +312,13 @@ impl WasmSim {
         if !in_drive_mode {
             // On the Service Bay workbench, display live elastic sag & glowing stress without snapping welds!
             self.world.blueprint.tuning.allow_fracture = false;
+            self.world.workshop_breakable = false;
         }
         let n = ticks.min(12);
         for _ in 0..n {
             self.world.step(input, DEFAULT_DT);
         }
+        self.world.workshop_breakable = true;
         self.world.blueprint.tuning.allow_fracture = saved_frac;
     }
 
@@ -340,6 +348,10 @@ impl WasmSim {
             permanently_bent: self.world.flex.permanently_bent,
             wheels: &self.world.wheels,
             tracks: &self.world.tracks,
+            props: self.world.prop_telemetry(),
+            broken_workshop_joints: self.world.rapier.broken_joint_count,
+            broken_gantry_joints: self.world.rapier.broken_gantry_joints,
+            workshop_collapsed: self.world.rapier.workshop_collapsed,
         };
         serde_json::to_string(&snap).unwrap_or_default()
     }

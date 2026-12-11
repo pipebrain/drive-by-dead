@@ -11,3 +11,7 @@ edition = "2021"
 license = "MIT"
 description = "DRIVE-BY DEAD — Standalone Quest 3 & WebXR arcade vehicle-builder sandbox prototype"
 repository = "https://github.com/pipebrain/drive-by-dead"
+
+[profile.release]
+opt-level = 2
+lto = "thin"

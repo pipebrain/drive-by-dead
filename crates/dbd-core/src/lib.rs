@@ -5,6 +5,7 @@ pub mod math;
 pub mod sim;
 pub mod terrain;
 pub mod tire3d;
+pub mod world_props;
 
 pub use assembly::{
     analyze_blueprint, assemble_cuboids, AssemblySummary, CompromiseRadar, CuboidPart,
@@ -18,6 +19,7 @@ pub use frame_flex::{FrameFlexSolver, StrutTelemetry};
 pub use math::{Mat3, Quat, Vec3};
 pub use sim::{ControlInput, Quicksave, SimWorld, DEFAULT_DT};
 pub use terrain::{sample_flat_lane, sample_proving_yard, SurfaceId};
+pub use world_props::{PropKind, PropTelemetry, WorldPropsSnapshot};
 
 #[cfg(test)]
 mod tests {
@@ -326,6 +328,170 @@ mod tests {
         assert!(
             dist_locked > dist_open * 1.25,
             "Locked spool ({dist_locked:.2}m) should pull much harder on split-mu than Open diff ({dist_open:.2}m)"
+        );
+    }
+
+    /// Destructible 4-Post Service Bay Workshop:
+    /// 1) Light slow bump (Yard Skate @ 3.0 m/s) bounces off the post without breaking it.
+    /// 2) Heavy Doom Dozer (~1,515 kg @ 8.5 m/s) rips out the front-left post, loses proportional momentum,
+    ///    and triggers a domino cantilever collapse of the 960 kg overhead roof frame!
+    /// 3) Resetting to bay rebuilds all posts, roof beams, and bollards upright.
+    #[test]
+    fn workshop_gantry_stops_slow_skate_but_heavy_dozer_rips_post_and_collapses_roof() {
+        // Part 1: Slow light Yard Skate (3.0 m/s) aimed directly at Front-Left Post (-5.6, _, -5.2)
+        let mut skate_world = SimWorld::new(Blueprint::preset_yard_skate());
+        skate_world.reset_on_pad(Vec3::new(-5.6, 0.0, -2.2), 0.0);
+        for _ in 0..36 {
+            skate_world.step(ControlInput::default(), DEFAULT_DT);
+        }
+        assert_eq!(
+            skate_world.rapier.broken_gantry_joints, 0,
+            "Intact gantry should hold its own 960 kg roof weight effortlessly"
+        );
+
+        skate_world.lin_vel = Vec3::new(0.0, 0.0, -3.0);
+        for w in &mut skate_world.wheels {
+            w.rim_speed_mps = 3.0;
+        }
+        let mut peak_skate_g = 0.0_f32;
+        for _ in 0..120 {
+            skate_world.step(ControlInput::default(), DEFAULT_DT);
+            peak_skate_g = peak_skate_g.max(skate_world.impact_g);
+        }
+        assert_eq!(
+            skate_world.rapier.broken_gantry_joints, 0,
+            "Slow 3.0 m/s Yard Skate bump should NOT shear the steel post bolts"
+        );
+        assert!(
+            skate_world.pos.z > -4.6 && peak_skate_g > 1.0,
+            "Post should block slow Yard Skate (pos.z={:.2}, peak_g={:.2})",
+            skate_world.pos.z,
+            peak_skate_g
+        );
+
+        // Part 2: Heavy Doom Dozer (~1,515 kg @ 8.5 m/s) aimed straight through Front-Left Post (-5.6, _, -5.2)
+        let mut dozer_world = SimWorld::new(Blueprint::preset_doom_dozer());
+        dozer_world.reset_on_pad(Vec3::new(-5.6, 0.0, -2.0), 0.0);
+        for _ in 0..36 {
+            dozer_world.step(ControlInput::default(), DEFAULT_DT);
+        }
+        dozer_world.lin_vel = Vec3::new(0.0, 0.0, -8.5);
+        for t in &mut dozer_world.tracks {
+            t.belt_speed_mps = 8.5;
+        }
+
+        let mut post_ripped_tick = None;
+        let mut speed_right_after_rip = 0.0_f32;
+        for tick in 0..240 {
+            let cmd = if tick < 45 {
+                ControlInput {
+                    throttle: 0.6,
+                    ..Default::default()
+                }
+            } else {
+                ControlInput::default()
+            };
+            dozer_world.step(cmd, DEFAULT_DT);
+            if post_ripped_tick.is_none() && dozer_world.rapier.broken_gantry_joints >= 1 {
+                post_ripped_tick = Some(tick);
+                speed_right_after_rip = dozer_world.lin_vel.length();
+            }
+        }
+
+        assert!(
+            post_ripped_tick.is_some(),
+            "Heavy Doom Dozer should rip out the front-left gantry post!"
+        );
+        assert!(
+            speed_right_after_rip > 1.8 && speed_right_after_rip < 8.2,
+            "Momentum conservation: Dozer should slow down on bolt shear yet plow through (got {:.2} m/s)",
+            speed_right_after_rip
+        );
+        assert!(
+            dozer_world.pos.z < -5.2,
+            "Dozer should plow past the ripped post position (-5.2), got z={:.2}",
+            dozer_world.pos.z
+        );
+
+        let min_roof_y = dozer_world
+            .prop_telemetry()
+            .iter()
+            .filter(|p| matches!(p.kind, PropKind::GantryBeam | PropKind::HazardBeam))
+            .map(|p| p.pos[1])
+            .fold(f32::INFINITY, f32::min);
+        assert!(
+            dozer_world.rapier.workshop_collapsed && min_roof_y < 2.2,
+            "Unsupported overhead roof beams should buckle & collapse under 3D gravity (min_roof_y={min_roof_y:.2}m, broken_gantry_joints={})",
+            dozer_world.rapier.broken_gantry_joints
+        );
+
+        // Part 3: Return to Bay rebuilds the entire 4-post workshop upright!
+        dozer_world.reset_on_pad(Vec3::ZERO, 0.0);
+        assert_eq!(dozer_world.rapier.broken_joint_count, 0);
+        assert!(!dozer_world.rapier.workshop_collapsed);
+        let restored_min_roof_y = dozer_world
+            .prop_telemetry()
+            .iter()
+            .filter(|p| matches!(p.kind, PropKind::GantryBeam | PropKind::HazardBeam))
+            .map(|p| p.pos[1])
+            .fold(f32::INFINITY, f32::min);
+        assert!(restored_min_roof_y > 4.35);
+    }
+
+    /// Smashable yard bollards break away on impact, and 3D tires detect & climb over fallen beams on the tarmac.
+    #[test]
+    fn yard_bollard_smashes_and_tires_climb_fallen_beam() {
+        let mut world = SimWorld::new(Blueprint::preset_half_track());
+        // Spawn right in front of the first center lane-divider bollard at (0.0, _, -18.0)
+        world.reset_on_pad(Vec3::new(0.0, 0.0, -14.0), 0.0);
+        for _ in 0..24 {
+            world.step(ControlInput::default(), DEFAULT_DT);
+        }
+        world.lin_vel = Vec3::new(0.0, 0.0, -7.5);
+        for _ in 0..90 {
+            world.step(
+                ControlInput {
+                    throttle: 0.8,
+                    ..Default::default()
+                },
+                DEFAULT_DT,
+            );
+        }
+        let first_bollard = world
+            .prop_telemetry()
+            .iter()
+            .find(|p| matches!(p.kind, PropKind::HazardBollard | PropKind::Bollard))
+            .cloned()
+            .expect("bollard telemetry present");
+        assert!(
+            first_bollard.broken && first_bollard.pos[2] < -18.3,
+            "First center bollard should snap off and fly forward when punted, got {:?}",
+            first_bollard
+        );
+
+        // Verify downward 3D tire rubble surface query detects the knocked-down horizontal bollard!
+        let bx = first_bollard.pos[0];
+        let bz = first_bollard.pos[2];
+        // Wait for knocked-over bollard to settle flat on the tarmac
+        for _ in 0..120 {
+            world.step(ControlInput::default(), DEFAULT_DT);
+        }
+        let settled = world
+            .prop_telemetry()
+            .iter()
+            .find(|p| p.id == first_bollard.id)
+            .unwrap();
+        let hit = world
+            .rapier
+            .sample_rubble_surface(1.20, 0.0, settled.pos[0], settled.pos[2]);
+        assert!(
+            hit.is_some(),
+            "3D tire rubble query should see the fallen steel prop resting on the tarmac at ({:.2}, {:.2}), settled={:?} (prev {:.2}, {:.2})",
+            settled.pos[0],
+            settled.pos[2],
+            settled,
+            bx,
+            bz
         );
     }
 }

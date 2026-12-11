@@ -5,8 +5,11 @@ use crate::math::{Mat3, Quat, Vec3};
 use crate::terrain::{sample_proving_yard, SurfaceId, TerrainSample};
 use crate::tire3d::{
     distribute_differential_torques, evaluate_dugoff_3d_forces,
-    evaluate_suspension_and_tire_vertical, sample_cylinder_torus_3d, wheel_gyroscopic_torque,
+    evaluate_suspension_and_tire_vertical, sample_cylinder_torus_3d_with_props,
+    wheel_gyroscopic_torque,
 };
+use crate::world_props::{PropTelemetry, RapierWorld, WorldPropsSnapshot};
+use rapier3d::prelude::RigidBodyHandle;
 use serde::{Deserialize, Serialize};
 
 pub const DEFAULT_DT: f32 = 1.0 / 120.0;
@@ -61,12 +64,16 @@ pub struct Quicksave {
     pub track_offset: Vec<f32>,
     pub flex: FrameFlexSolver,
     pub tick: u64,
+    #[serde(default)]
+    pub props: Option<WorldPropsSnapshot>,
 }
 
 pub struct SimWorld {
     pub blueprint: Blueprint,
     pub summary: AssemblySummary,
     pub flex: FrameFlexSolver,
+    pub rapier: RapierWorld,
+    pub workshop_breakable: bool,
     pub pos: Vec3,
     pub rot: Quat,
     pub lin_vel: Vec3,
@@ -91,6 +98,8 @@ impl SimWorld {
             blueprint,
             summary,
             flex,
+            rapier: RapierWorld::new(),
+            workshop_breakable: true,
             pos: Vec3::ZERO,
             rot: Quat::IDENTITY,
             lin_vel: Vec3::ZERO,
@@ -193,6 +202,10 @@ impl SimWorld {
                 grounded_spans: 0,
             })
             .collect();
+
+        self.rapier.reset_props();
+        self.rapier
+            .rebuild_vehicle_colliders(&self.blueprint, &self.summary, &self.flex);
     }
 
     #[inline]
@@ -245,6 +258,10 @@ impl SimWorld {
         &self.flex.struts
     }
 
+    pub fn prop_telemetry(&self) -> &[PropTelemetry] {
+        &self.rapier.telemetry
+    }
+
     // --- Atomic Portable Quicksave / Quickload (P06) ---
 
     pub fn export_quicksave_json(&self) -> Result<String, String> {
@@ -262,6 +279,7 @@ impl SimWorld {
             track_offset: self.tracks.iter().map(|t| t.belt_offset_m).collect(),
             flex: self.flex.clone(),
             tick: self.tick,
+            props: Some(self.rapier.export_snapshot()),
         };
         serde_json::to_string_pretty(&snap).map_err(|e| e.to_string())
     }
@@ -315,6 +333,11 @@ impl SimWorld {
                 t.belt_offset_m = o;
             }
         }
+        if let Some(ref ps) = snap.props {
+            self.rapier.restore_snapshot(ps);
+        }
+        self.rapier
+            .sync_vehicle_deformed_colliders(&self.blueprint, &self.summary, &self.flex);
         Ok(())
     }
 
@@ -328,11 +351,23 @@ impl SimWorld {
     // --- 120 Hz Physics v1 Step (3D Cylinder-Torus Dugoff Tires + Suspension Linkages + Differentials + 3D Beam Flex) ---
 
     pub fn step(&mut self, input: ControlInput, dt: f32) {
-        self.step_with_terrain(input, dt, &sample_proving_yard);
+        self.step_internal(input, dt, &sample_proving_yard, true);
     }
 
     pub fn step_with_terrain<F>(&mut self, input: ControlInput, dt: f32, terrain: &F)
     where
+        F: Fn(f32, f32) -> TerrainSample,
+    {
+        self.step_internal(input, dt, terrain, false);
+    }
+
+    fn step_internal<F>(
+        &mut self,
+        input: ControlInput,
+        dt: f32,
+        terrain: &F,
+        use_world_props: bool,
+    ) where
         F: Fn(f32, f32) -> TerrainSample,
     {
         let dt = dt.clamp(1.0 / 480.0, 1.0 / 30.0);
@@ -556,6 +591,7 @@ impl SimWorld {
         let prev_compressions: Vec<f32> = self.wheels.iter().map(|w| w.compression_m).collect();
         let mut grounded_wheel_hubs: Vec<(u32, Vec3, f32, Option<usize>)> =
             Vec::with_capacity(self.blueprint.wheels.len());
+        let mut prop_reaction_impulses: Vec<(RigidBodyHandle, Vec3, Vec3)> = Vec::new();
 
         for (wi, wm) in self.blueprint.wheels.iter().enumerate() {
             let Some(node_idx) = self
@@ -662,8 +698,8 @@ impl SimWorld {
             };
             let eff_anchor_world = anchor_world - chassis_fwd * trailing_shift;
 
-            // 3D Volumetric Cylinder-Torus Contact Sampling across width W and arc R!
-            let c3d = sample_cylinder_torus_3d(
+            // 3D Volumetric Cylinder-Torus Contact Sampling across width W and arc R (including fallen workshop rubble)!
+            let c3d = sample_cylinder_torus_3d_with_props(
                 eff_anchor_world,
                 susp_up,
                 wheel_fwd,
@@ -672,6 +708,11 @@ impl SimWorld {
                 radius,
                 width,
                 terrain,
+                if use_world_props {
+                    Some(&self.rapier)
+                } else {
+                    None
+                },
             );
 
             if c3d.grounded {
@@ -789,6 +830,13 @@ impl SimWorld {
                 let force_pt = self.pos + Vec3::new(raw_arm.x, raw_arm.y * 0.80, raw_arm.z);
                 total_force += f_contact;
                 total_torque += (force_pt - self.pos).cross(f_contact);
+                if let Some(prop_rb) = c3d.hit_prop_body {
+                    prop_reaction_impulses.push((
+                        prop_rb,
+                        -f_contact * dt,
+                        c3d.contact_point_world,
+                    ));
+                }
 
                 // Feed suspension & curb-shock reaction into the 3D Frame Beam Stress Solver!
                 let shock_boost = if comp_vel > 0.8 {
@@ -847,7 +895,21 @@ impl SimWorld {
 
                 for &u in &[0.35_f32, 0.65_f32] {
                     let span_pt = bottom_a * (1.0 - u) + bottom_b * u;
-                    let samp = terrain(span_pt.x, span_pt.z);
+                    let mut samp = terrain(span_pt.x, span_pt.z);
+                    let mut span_prop = None;
+                    if use_world_props {
+                        if let Some((py, pn, prb)) = self.rapier.sample_rubble_surface(
+                            span_pt.y + 0.52,
+                            samp.height,
+                            span_pt.x,
+                            span_pt.z,
+                        ) {
+                            samp.height = py;
+                            samp.normal = pn;
+                            samp.surface = SurfaceId::ServiceBay;
+                            span_prop = Some(prb);
+                        }
+                    }
                     let pen = samp.height - span_pt.y;
                     if pen > 0.0 && pen < 0.65 && chassis_up.dot(samp.normal) > 0.2 {
                         self.tracks[ti].grounded_spans += 1;
@@ -878,6 +940,9 @@ impl SimWorld {
                             let f_span = samp.normal * span_n + t_fwd * f_long + t_right * f_lat;
                             total_force += f_span;
                             total_torque += (span_pt - self.pos).cross(f_span);
+                            if let Some(prb) = span_prop {
+                                prop_reaction_impulses.push((prb, -f_span * dt, span_pt));
+                            }
                         }
                     }
                 }
@@ -963,9 +1028,9 @@ impl SimWorld {
             }
         }
 
-        // 7. 6-DOF Rigid-Body Integration
-        let lin_acc = total_force * (1.0 / mass);
-        self.lin_vel += lin_acc * dt;
+        // 7. 6-DOF Rigid-Body Integration + Rapier3D Destructible Workshop / Prop Collision Coupling
+        let lin_acc_free = total_force * (1.0 / mass);
+        let mut v_pred = self.lin_vel + lin_acc_free * dt;
 
         let r_mat = Mat3::from_quat(self.rot);
         let i_world = r_mat
@@ -974,23 +1039,58 @@ impl SimWorld {
         let inv_i_world = i_world.inverse_or_diag();
         let gyro = self.ang_vel.cross(i_world.mul_vec(self.ang_vel));
         let ang_acc = inv_i_world.mul_vec(total_torque - gyro);
-        self.ang_vel += ang_acc * dt;
-        self.ang_vel = self.ang_vel * (1.0 - 0.35 * dt).max(0.0);
+        let mut w_pred = (self.ang_vel + ang_acc * dt) * (1.0 - 0.35 * dt).max(0.0);
 
         let any_grounded = self.wheels.iter().any(|w| w.grounded);
         if any_grounded
             && drive_cmd.abs() < 0.01
-            && self.lin_vel.length() < 0.16
-            && self.ang_vel.length() < 0.16
+            && v_pred.length() < 0.16
+            && w_pred.length() < 0.16
         {
             let damp = (1.0 - 14.0 * dt).max(0.0);
-            self.lin_vel.x *= damp;
-            self.lin_vel.z *= damp;
-            self.ang_vel = self.ang_vel * damp;
+            v_pred.x *= damp;
+            v_pred.z *= damp;
+            w_pred = w_pred * damp;
         }
 
-        self.pos += self.lin_vel * dt;
-        self.rot = self.rot.integrate_angular(self.ang_vel, dt);
+        if use_world_props {
+            for (prb, imp, pt) in prop_reaction_impulses {
+                self.rapier.apply_wheel_impulse_to_prop(prb, imp, pt);
+            }
+            self.rapier
+                .sync_vehicle_deformed_colliders(&self.blueprint, &self.summary, &self.flex);
+            let outcome = self.rapier.step_and_couple_chassis(
+                self.pos,
+                self.rot,
+                v_pred,
+                w_pred,
+                self.summary.gross_mass.max(mass),
+                dt,
+                self.workshop_breakable,
+                self.flex.nodes.len(),
+            );
+            if outcome.had_contact {
+                self.pos = outcome.pos;
+                self.rot = outcome.rot;
+                self.lin_vel = outcome.lin_vel;
+                self.ang_vel = outcome.ang_vel;
+                for (ni, fc) in outcome.node_crash_forces_local.into_iter().enumerate() {
+                    if ni < node_ext_forces_local.len() {
+                        node_ext_forces_local[ni] += fc;
+                    }
+                }
+            } else {
+                self.lin_vel = v_pred;
+                self.ang_vel = w_pred;
+                self.pos += self.lin_vel * dt;
+                self.rot = self.rot.integrate_angular(self.ang_vel, dt);
+            }
+        } else {
+            self.lin_vel = v_pred;
+            self.ang_vel = w_pred;
+            self.pos += self.lin_vel * dt;
+            self.rot = self.rot.integrate_angular(self.ang_vel, dt);
+        }
 
         let center_ground = terrain(self.pos.x, self.pos.z).height;
         if self.pos.y < center_ground + 0.18 {
@@ -1001,8 +1101,9 @@ impl SimWorld {
         }
 
         // 8. Step Co-Rotational 3D Euler-Bernoulli / Axial Truss Frame Flex, Stress, Yield & Fracture!
-        // Apparent gravity + D'Alembert inertial G-load in chassis frame: g_world - lin_acc_world
-        let apparent_g_world = Vec3::new(0.0, -GRAVITY, 0.0) - lin_acc;
+        // Apparent gravity + D'Alembert inertial G-load (including sudden collision deceleration!)
+        let realized_lin_acc = (self.lin_vel - pre_vel) * (1.0 / dt);
+        let apparent_g_world = Vec3::new(0.0, -GRAVITY, 0.0) - realized_lin_acc;
         let apparent_g_local = self.world_to_local_vec(apparent_g_world);
         self.flex
             .step_elastic(&self.blueprint, &node_ext_forces_local, apparent_g_local, dt);

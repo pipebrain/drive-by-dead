@@ -112,6 +112,9 @@ async function boot() {
 
   let activeDrag = null;
   let latestSnap = JSON.parse(sim.state_json());
+  let prevBrokenGantry = 0;
+  let prevBrokenProps = 0;
+  let prevCollapsed = false;
   let lastProjMatrix = null;
   let lastEyePos = [0, 2, 5];
   let lastTargetPos = [0, 1, 0];
@@ -804,6 +807,11 @@ async function boot() {
 
   function refreshSnapshot(updateDom = false) {
     latestSnap = JSON.parse(sim.state_json());
+    if (updateDom) {
+      prevBrokenGantry = latestSnap.broken_gantry_joints || 0;
+      prevBrokenProps = latestSnap.broken_workshop_joints || 0;
+      prevCollapsed = !!latestSnap.workshop_collapsed;
+    }
     updateHudFromSnapshot(latestSnap, updateDom);
   }
   syncLabInputsFromBlueprint(latestSnap.blueprint);
@@ -1028,6 +1036,12 @@ async function boot() {
     }
     prevBrokenCount = latestSnap.broken_struts || 0;
 
+    if ((latestSnap.broken_gantry_joints || 0) > prevBrokenGantry) {
+      pulseGamepadRumble(gp, 1.0, 0.92, 280);
+    } else if ((latestSnap.broken_workshop_joints || 0) > prevBrokenProps) {
+      pulseGamepadRumble(gp, 0.65, 0.45, 115);
+    }
+
     if (uiState.mode === 'drive' && nowMs - lastRumbleMs > 75) {
       const shock = clamp((latestSnap.impact_g - 1.1) / 4.5, 0, 1);
       const stressBuzz = clamp(((latestSnap.max_stress_ratio || 0) - 0.72) * 2.2, 0, 0.65);
@@ -1107,6 +1121,22 @@ async function boot() {
         : { throttle: 0, brake: 0, steer: 0, handbrake: false };
       sim.step_ticks(ticks, ctrl.throttle, ctrl.brake, ctrl.steer, ctrl.handbrake, isDriving);
       refreshSnapshot(false);
+
+      const curGantry = latestSnap.broken_gantry_joints || 0;
+      const curProps = latestSnap.broken_workshop_joints || 0;
+      const curCollapsed = !!latestSnap.workshop_collapsed;
+      if (isDriving) {
+        if (curCollapsed && !prevCollapsed) {
+          flashBanner('WORKSHOP GANTRY COLLAPSED — ROOF FRAME DOWN!', true);
+        } else if (curGantry > prevBrokenGantry) {
+          flashBanner('GANTRY POST SHEARED OFF ITS ANCHOR BOLTS!', false);
+        } else if (curProps > prevBrokenProps) {
+          flashBanner('YARD BOLLARD SMASHED!', false);
+        }
+      }
+      prevBrokenGantry = curGantry;
+      prevBrokenProps = curProps;
+      prevCollapsed = curCollapsed;
     }
   }
 
