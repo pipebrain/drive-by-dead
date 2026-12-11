@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>DRIVE-BY DEAD — Physics v1 (3D Tires, Suspensions &amp; Frame Stress)</title>
+  <title>DRIVE-BY DEAD — Grid-to-Skeletal-Chassis Auto-Solver &amp; Night Proving Grounds</title>
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
@@ -13,12 +13,15 @@
 
   <header class="top-bar">
     <div class="brand-group">
-      <span class="badge-title">DRIVE-BY DEAD <small>PHYSICS v1</small></span>
-      <button id="btnModeToggle" type="button" class="btn-primary" title="Switch between Service Bay Builder and Proving Yard Drive (Enter)">
+      <span class="badge-title">DRIVE-BY DEAD <small>AUTO-SOLVER v1</small></span>
+      <button id="btnModeToggle" type="button" class="btn-primary" title="Switch between Service Bay Workbench and Proving Yard Drive (Enter)">
         DROP BAY &amp; DRIVE ⏎
       </button>
-      <button id="btnCamera" type="button" class="btn-chip" title="Cycle Camera: Sealed Cab / Workbench Orbit / 3rd-Person Debug (C)">
+      <button id="btnCamera" type="button" class="btn-chip" title="Cycle Camera: Workbench Orbit / Sealed Biostasis Cab / 3rd-Person Chase (C)">
         CAM: WORKBENCH ORBIT (C)
+      </button>
+      <button id="btnNightMode" type="button" class="btn-chip btn-night" title="Toggle Daylight vs. Pitch-Black Night with 3D Vehicle Floodlight Cones (L)">
+        ☀ DAYLIGHT (L)
       </button>
       <button id="btnEnterVR" type="button" class="btn-vr" hidden>
         ENTER QUEST VR
@@ -29,109 +32,170 @@
     </div>
 
     <div class="quick-actions">
+      <button id="btnNucleus" type="button" class="btn-chip btn-warn" title="Start fresh from the minimal Sealed Biostasis Cab Nucleus on the 4-post lift">
+        ⚡ NEW: CAB NUCLEUS
+      </button>
       <label class="sym-toggle" title="Bilateral Left/Right Mirror Symmetry (M)">
         <input id="chkSymmetry" type="checkbox" checked />
         <span>SYMMETRY</span>
       </label>
       <button id="btnUndo" type="button" class="btn-chip" title="Undo last build edit (Ctrl+Z)">UNDO</button>
       <button id="btnQuicksave" type="button" class="btn-chip" title="Quicksave pose &amp; rig (Q)">QUICKSAVE (Q)</button>
-      <button id="btnQuickload" type="button" class="btn-chip btn-warn" title="Quickload last save (R)">QUICKLOAD (R)</button>
+      <button id="btnQuickload" type="button" class="btn-chip" title="Quickload last save (R)">QUICKLOAD (R)</button>
       <button id="btnResetBay" type="button" class="btn-chip" title="Return rig to Service Bay pad (B)">BAY (B)</button>
     </div>
   </header>
 
   <div id="verdictBanner" class="verdict-banner" role="status" aria-live="polite">
-    Loading Rust/WASM Physics v1 core…
+    Loading Rust/WASM Grid-to-Skeletal Auto-Solver…
   </div>
 
-  <!-- Bottom Builder Tool Strip -->
-  <section id="builderBar" class="builder-bar" aria-label="Frame, Suspension, and 3D Tire Builder Tools">
-    <div class="tool-row" role="toolbar">
-      <button type="button" class="tool-btn active" data-tool="move" title="Drag node on X/Z plane; hold Shift to drag Y height up/down (1)">
-        <span class="key">1</span> DRAG NODE <small>Shift=Y</small>
+  <!-- Bottom Intuitive 5-Tool Voxel-to-Skeleton Workbench -->
+  <section id="builderBar" class="builder-bar" aria-label="Voxel-to-Skeleton Auto-Solver Workbench">
+    <div class="tool-row" role="toolbar" aria-label="Primary Vehicle Builder Tools">
+      <button type="button" class="tool-btn active" data-tool="sculpt" title="Click any glowing face to sprout 0.50m hull &amp; auto-solve internal 3D steel truss; Shift+Click to carve (1)">
+        <span class="key">1</span> SCULPT HULL <small>Auto-Truss</small>
       </button>
-      <button type="button" class="tool-btn" data-tool="extrude" title="Drag from a node to weld a 0.25m steel tube — triangulate to kill bending stress! (2)">
-        <span class="key">2</span> PULL TUBE
+      <button type="button" class="tool-btn" data-tool="wheel" title="Click hull side to slap on wheels; drag wheel or sliders to resize Radius &amp; Width continuously (2)">
+        <span class="key">2</span> WHEEL <small>Drag Size</small>
       </button>
-      <button type="button" class="tool-btn" data-tool="wheel" title="Click a node to attach or cycle Small / Standard / Monster 3D Wheels (3)">
-        <span class="key">3</span> 3D WHEEL
+      <button type="button" class="tool-btn" data-tool="engine" title="Click anywhere (front, rear, mid, roof, twin!) to drop or select a Volumetric L×W×H Engine (3)">
+        <span class="key">3</span> ENGINE <small>L×W×H + kW</small>
       </button>
-      <button type="button" class="tool-btn" data-tool="suspension" title="Click any wheel to cycle Coilover → Trailing Arm → Solid Live Axle + ARB (F)">
-        <span class="key">F</span> SUSPENSION
+      <button type="button" class="tool-btn" data-tool="gear" title="Mount Night Floodlights, Starter Winch, or Radar/Thermal Camera pods (4)">
+        <span class="key">4</span> GEAR <small>Light / Winch / Cam</small>
       </button>
-      <button type="button" class="tool-btn" data-tool="tire" title="Click any wheel to toggle Pneumatic Balloon vs. Solid Scrap Rim (T)">
-        <span class="key">T</span> TIRE TYPE
+      <button type="button" class="tool-btn tool-danger" data-tool="strip" title="Click any wheel, engine, light, or hull block to strip/carve it off (X / 5)">
+        <span class="key">X</span> STRIP / CARVE
       </button>
-      <button type="button" class="tool-btn" data-tool="track" title="Click two inline wheels on the same side to wrap/unwrap a Tank Track Belt (4)">
-        <span class="key">4</span> TRACK BELT
-      </button>
-      <button type="button" class="tool-btn" data-tool="cab" title="Click any frame node to move your Sealed Biostasis Cockpit there (5)">
-        <span class="key">5</span> MOVE CAB
-      </button>
-      <button type="button" class="tool-btn" data-tool="motor" title="Click a node to bolt on a Motor block (6)">
-        <span class="key">6</span> MOTOR
-      </button>
-      <button type="button" class="tool-btn" data-tool="weight" title="Click a node to bolt on a 200 kg Scrap Weight slab (7)">
-        <span class="key">7</span> 200KG SLAB
-      </button>
-      <button type="button" class="tool-btn" data-tool="chain" title="Click a Motor, then click a Wheel/Sprocket to wire a Drive Chain (8)">
-        <span class="key">8</span> CHAIN
-      </button>
-      <button type="button" class="tool-btn" data-tool="steer" title="Click a Wheel to attach/invert/remove a Steering Tie-Rod (9)">
-        <span class="key">9</span> STEER ROD
-      </button>
-      <button type="button" class="tool-btn tool-danger" data-tool="delete" title="Click a node to strip wheel/part or cut bare frame node (0 / X)">
-        <span class="key">0</span> STRIP / CUT
+      <button id="btnProTubesToggle" type="button" class="btn-chip pro-toggle" title="Toggle manual node/tube/track-belt tools for custom tracked tanks">
+        🔧 MANUAL TUBES &amp; TRACKS
       </button>
     </div>
+
+    <!-- Contextual Sub-Inspector for Active Tool -->
+    <div class="sub-bar">
+      <div id="subSculpt" class="sub-group">
+        <span class="sub-label">SHAPE:</span>
+        <button type="button" class="pill-btn active" data-shape="block">CUBE BLOCK</button>
+        <button type="button" class="pill-btn" data-shape="wedge_front">NOSE WEDGE</button>
+        <button type="button" class="pill-btn" data-shape="wedge_back">FASTBACK SLOPE</button>
+        <button type="button" class="pill-btn" data-shape="slope_side">SIDE CHINE</button>
+      </div>
+
+      <div id="subWheel" class="sub-group" hidden>
+        <label class="inline-slider">
+          <span>RADIUS <b id="lblWheelR">0.44m</b></span>
+          <input id="rngWheelRadius" type="range" min="0.20" max="0.90" step="0.02" value="0.44" />
+        </label>
+        <label class="inline-slider">
+          <span>WIDTH <b id="lblWheelW">0.34m</b></span>
+          <input id="rngWheelWidth" type="range" min="0.14" max="0.72" step="0.02" value="0.34" />
+        </label>
+        <button type="button" class="pill-btn" data-wheel-preset="0.28,0.22">KART</button>
+        <button type="button" class="pill-btn" data-wheel-preset="0.46,0.36">RALLY</button>
+        <button type="button" class="pill-btn" data-wheel-preset="0.72,0.56">MONSTER</button>
+      </div>
+
+      <div id="subEngine" class="sub-group" hidden>
+        <label class="inline-slider">
+          <span>W <b id="lblEngW">2</b></span>
+          <input id="rngEngW" type="range" min="1" max="4" step="1" value="2" />
+        </label>
+        <label class="inline-slider">
+          <span>H <b id="lblEngH">1</b></span>
+          <input id="rngEngH" type="range" min="1" max="4" step="1" value="1" />
+        </label>
+        <label class="inline-slider">
+          <span>L <b id="lblEngL">2</b></span>
+          <input id="rngEngL" type="range" min="1" max="4" step="1" value="2" />
+        </label>
+        <span id="lblEngSpec" class="spec-pill">2×1×2 V8 · 48 kW · 304 kg</span>
+      </div>
+
+      <div id="subGear" class="sub-group" hidden>
+        <span class="sub-label">HARDPOINT:</span>
+        <button type="button" class="pill-btn active" data-gear="floodlight">💡 FLOODLIGHT (4.5 kW)</button>
+        <button type="button" class="pill-btn" data-gear="winch">🪝 STARTER WINCH (3 kW)</button>
+        <button type="button" class="pill-btn" data-gear="radar_cam">📡 RADAR / CAM POD (8 kW)</button>
+      </div>
+
+      <div id="subProTubes" class="sub-group" hidden>
+        <span class="sub-label">PRO MANUAL:</span>
+        <button type="button" class="pill-btn" data-tool="move">DRAG NODE</button>
+        <button type="button" class="pill-btn" data-tool="extrude">WELD TUBE</button>
+        <button type="button" class="pill-btn" data-tool="track">WRAP TRACK BELT</button>
+        <button type="button" class="pill-btn" data-tool="cab">RELOCATE CAB</button>
+      </div>
+    </div>
+
     <div id="toolHint" class="tool-hint">
-      Left-drag gold nodes to stretch frame (hold <b>Shift</b> for height). Pull diagonal tubes (<b>2</b>) to triangulate glowing orange/red high-stress beams!
+      <b>SCULPT HULL:</b> Click any glowing face to add a 0.50 m block/wedge (<b>Shift+Click</b> to carve). Leave it <b>Bare Skeleton</b> for minimum weight, or plate it under the Radar!
     </div>
   </section>
 
-  <!-- Right HUD: Compromise Radar, Physics v1 Lab Knobs, Presets, Biostasis Cab Interior -->
+  <!-- Right HUD: Pokémon Compromise Radar + Left/Right Trade-Off Steppers + Alternator kW Budget -->
   <aside class="side-hud">
     <details class="hud-panel" open>
-      <summary>COMPROMISE RADAR &amp; FRAME STRESS</summary>
+      <summary>COMPROMISE RADAR &amp; TRADE-OFFS</summary>
       <div class="radar-wrap">
-        <canvas id="radarCanvas" width="210" height="184"></canvas>
+        <canvas id="radarCanvas" width="232" height="184"></canvas>
       </div>
-      <div id="statsReadout" class="stats-grid"></div>
-      <ul id="warningList" class="warning-list"></ul>
-    </details>
 
-    <details class="hud-panel" open>
-      <summary>PHYSICS v1 LAB (MATH + FUN KNOBS)</summary>
-      <div class="lab-controls">
-        <label class="lab-row">
-          <span>Differential</span>
-          <select id="selDiff">
-            <option value="lsd" selected>LSD (Arcade Clutch)</option>
-            <option value="open">Open Diff (Spins on Oil)</option>
-            <option value="locked">Welded Spool (Locked)</option>
-          </select>
-        </label>
-        <label class="lab-row">
-          <span>Springs <b id="valSpring">1.0×</b></span>
-          <input id="rngSpring" type="range" min="0.4" max="2.2" step="0.1" value="1.0" />
-        </label>
-        <label class="lab-row">
-          <span>Shocks <b id="valDamp">1.0×</b></span>
-          <input id="rngDamp" type="range" min="0.4" max="2.2" step="0.1" value="1.0" />
-        </label>
-        <label class="lab-row">
-          <span>3D Dugoff Grip <b id="valGrip">1.1×</b></span>
-          <input id="rngGrip" type="range" min="0.5" max="1.8" step="0.05" value="1.10" />
-        </label>
-        <label class="lab-row">
-          <span>Weld Strength <b id="valWeld">1.0×</b></span>
-          <input id="rngWeld" type="range" min="0.35" max="2.5" step="0.05" value="1.0" />
-        </label>
-        <div class="lab-checks">
-          <label><input id="chkFlex" type="checkbox" checked /> 3D Frame Flex</label>
-          <label><input id="chkFracture" type="checkbox" checked /> Bend &amp; Snap</label>
+      <!-- Left/Right Selectors Directly Underneath the Compromise Radar! -->
+      <div class="archetype-steppers" role="group" aria-label="Vehicle Engineering Trade-Off Selectors">
+        <div class="stepper-row">
+          <span class="step-lbl">DRIVE</span>
+          <button type="button" class="step-arrow" data-step-cat="drivetrain" data-step-dir="-1" aria-label="Previous drivetrain">◀</button>
+          <b id="valStepDrive" class="step-val">ALL-WHEEL (AWD)</b>
+          <button type="button" class="step-arrow" data-step-cat="drivetrain" data-step-dir="1" aria-label="Next drivetrain">▶</button>
+        </div>
+        <div class="stepper-row">
+          <span class="step-lbl">SUSP</span>
+          <button type="button" class="step-arrow" data-step-cat="suspension" data-step-dir="-1" aria-label="Previous suspension">◀</button>
+          <b id="valStepSusp" class="step-val">STREET COIL</b>
+          <button type="button" class="step-arrow" data-step-cat="suspension" data-step-dir="1" aria-label="Next suspension">▶</button>
+        </div>
+        <div class="stepper-row">
+          <span class="step-lbl">TIRES</span>
+          <button type="button" class="step-arrow" data-step-cat="tire" data-step-dir="-1" aria-label="Previous tire carcass">◀</button>
+          <b id="valStepTire" class="step-val">BALLOON GRIP</b>
+          <button type="button" class="step-arrow" data-step-cat="tire" data-step-dir="1" aria-label="Next tire carcass">▶</button>
+        </div>
+        <div class="stepper-row">
+          <span class="step-lbl">SKIN</span>
+          <button type="button" class="step-arrow" data-step-cat="plating" data-step-dir="-1" aria-label="Previous armor skin">◀</button>
+          <b id="valStepPlate" class="step-val">BARE SKELETON</b>
+          <button type="button" class="step-arrow" data-step-cat="plating" data-step-dir="1" aria-label="Next armor skin">▶</button>
+        </div>
+        <div id="rowStepPaint" class="stepper-row">
+          <span class="step-lbl">SWATCH</span>
+          <button type="button" class="step-arrow" data-step-cat="paint" data-step-dir="-1" aria-label="Previous paint swatch">◀</button>
+          <b id="valStepPaint" class="step-val">RUST PUNK</b>
+          <button type="button" class="step-arrow" data-step-cat="paint" data-step-dir="1" aria-label="Next paint swatch">▶</button>
         </div>
       </div>
+
+      <!-- Alternator kW Power Budget & Biostasis Cockpit Sightline Occlusion Meters -->
+      <div class="budget-bars">
+        <div class="budget-item">
+          <div class="budget-head">
+            <span>⚡ ALTERNATOR POWER</span>
+            <b id="lblPowerKw">15 / 48 kW</b>
+          </div>
+          <div class="meter-track"><div id="barPowerFill" class="meter-fill ok" style="width: 32%"></div></div>
+        </div>
+        <div class="budget-item">
+          <div class="budget-head">
+            <span>👁 CAB SIGHTLINES</span>
+            <b id="lblVisPct">100% CLEAR</b>
+          </div>
+          <div class="meter-track"><div id="barVisFill" class="meter-fill cyan" style="width: 100%"></div></div>
+        </div>
+      </div>
+
+      <div id="statsReadout" class="stats-grid"></div>
+      <ul id="warningList" class="warning-list"></ul>
     </details>
 
     <details class="hud-panel" open>
@@ -168,8 +232,10 @@
     </details>
 
     <details class="hud-panel" open>
-      <summary>REAL-WORLD REFERENCE FLEET</summary>
+      <summary>SKELETAL &amp; REAL-WORLD FLEET</summary>
       <div class="preset-grid">
+        <button type="button" class="btn-chip btn-circuit" data-preset="skeletal_runner" title="Sculpted 3D Warren Skeleton · 2x1x2 V8 (48 kW) · Dual Night Floodlights · Winch">★ Skeletal Scout</button>
+        <button type="button" class="btn-chip btn-warn" data-preset="cab_nucleus" title="Minimal Sealed Biostasis Cab Seed — sprout any ridiculous rig in seconds!">★ Bare Cab Nucleus</button>
         <button type="button" class="btn-chip" data-preset="compact_hatch" title="1286 kg · FWD · Open Diff · Low 0.20m street clearance">Compact Hatch (FWD)</button>
         <button type="button" class="btn-chip" data-preset="muscle_coupe" title="1694 kg · Twin-Motor RWD · Clutch LSD · Live Rear Axle">Muscle Coupe (RWD)</button>
         <button type="button" class="btn-chip" data-preset="pickup_4x4" title="1755 kg · Locked 4x4 · Solid Axles · 200 kg Bed Load">4x4 Off-Road Pickup</button>
@@ -191,6 +257,40 @@
     </details>
 
     <details class="hud-panel">
+      <summary>PHYSICS v1 LAB (FINE-TUNE)</summary>
+      <div class="lab-controls">
+        <label class="lab-row">
+          <span>Differential</span>
+          <select id="selDiff">
+            <option value="lsd" selected>LSD (Arcade Clutch)</option>
+            <option value="open">Open Diff (Spins on Oil)</option>
+            <option value="locked">Welded Spool (Locked)</option>
+          </select>
+        </label>
+        <label class="lab-row">
+          <span>Springs <b id="valSpring">1.0×</b></span>
+          <input id="rngSpring" type="range" min="0.4" max="2.2" step="0.1" value="1.0" />
+        </label>
+        <label class="lab-row">
+          <span>Shocks <b id="valDamp">1.0×</b></span>
+          <input id="rngDamp" type="range" min="0.4" max="2.2" step="0.1" value="1.0" />
+        </label>
+        <label class="lab-row">
+          <span>3D Dugoff Grip <b id="valGrip">1.1×</b></span>
+          <input id="rngGrip" type="range" min="0.5" max="1.8" step="0.05" value="1.10" />
+        </label>
+        <label class="lab-row">
+          <span>Weld Strength <b id="valWeld">1.0×</b></span>
+          <input id="rngWeld" type="range" min="0.35" max="2.5" step="0.05" value="1.0" />
+        </label>
+        <div class="lab-checks">
+          <label><input id="chkFlex" type="checkbox" checked /> 3D Frame Flex</label>
+          <label><input id="chkFracture" type="checkbox" checked /> Bend &amp; Snap</label>
+        </div>
+      </div>
+    </details>
+
+    <details class="hud-panel">
       <summary>BIOSTASIS CAB INTERIOR (CLICK 2 TO SWAP)</summary>
       <p class="panel-note">Arrange your 5 sealed cockpit mounting rails:</p>
       <div id="cockpitSlots" class="cockpit-grid"></div>
@@ -204,8 +304,8 @@
       </div>
       <textarea id="txtJson" rows="4" spellcheck="false" placeholder="Blueprint or Quicksave JSON…"></textarea>
       <div class="controls-mini">
-        <b>Keyboard:</b> WASD/Arrows · Space=Drift · C=Cam · Enter=Bay/Drive · Q/R=Save/Load<br/>
-        <b>USB-C Pad:</b> RT/LT=Gas/Brake · L-Stick=Steer · R-Stick=Look/Orbit (R3=Center) · A=Drift · Y=Cam · X/B=Save/Load · Start=Drive/Bay · Back=Bay
+        <b>Keyboard:</b> WASD/Arrows · Space=Drift · L=Day/Night · C=Cam · Enter=Bay/Drive · Q/R=Save/Load<br/>
+        <b>USB-C Pad:</b> RT/LT=Gas/Brake · L-Stick=Steer · R-Stick=Look/Orbit · A=Drift · Y=Cam · X/B=Save/Load · Start=Drive/Bay
       </div>
     </details>
   </aside>

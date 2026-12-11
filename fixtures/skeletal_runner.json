@@ -1,0 +1,984 @@
+{
+  "schema_version": 2,
+  "name": "Skeletal Scout Rig",
+  "symmetry_x": true,
+  "nodes": [
+    {
+      "id": 1,
+      "pos": [
+        0.0,
+        0.75,
+        0.0
+      ]
+    },
+    {
+      "id": 2,
+      "pos": [
+        -0.5,
+        0.75,
+        -1.0
+      ]
+    },
+    {
+      "id": 3,
+      "pos": [
+        -0.5,
+        0.75,
+        -0.5
+      ]
+    },
+    {
+      "id": 4,
+      "pos": [
+        -0.5,
+        0.75,
+        0.0
+      ]
+    },
+    {
+      "id": 5,
+      "pos": [
+        -0.5,
+        0.75,
+        0.5
+      ]
+    },
+    {
+      "id": 6,
+      "pos": [
+        -0.5,
+        0.75,
+        1.0
+      ]
+    },
+    {
+      "id": 7,
+      "pos": [
+        0.0,
+        0.75,
+        -1.5
+      ]
+    },
+    {
+      "id": 8,
+      "pos": [
+        0.0,
+        0.75,
+        -1.0
+      ]
+    },
+    {
+      "id": 9,
+      "pos": [
+        0.0,
+        0.75,
+        -0.5
+      ]
+    },
+    {
+      "id": 10,
+      "pos": [
+        0.0,
+        0.75,
+        0.5
+      ]
+    },
+    {
+      "id": 11,
+      "pos": [
+        0.0,
+        0.75,
+        1.0
+      ]
+    },
+    {
+      "id": 12,
+      "pos": [
+        0.0,
+        0.75,
+        1.5
+      ]
+    },
+    {
+      "id": 13,
+      "pos": [
+        0.0,
+        1.25,
+        -1.0
+      ]
+    },
+    {
+      "id": 14,
+      "pos": [
+        0.0,
+        1.25,
+        -0.5
+      ]
+    },
+    {
+      "id": 15,
+      "pos": [
+        0.0,
+        1.25,
+        0.0
+      ]
+    },
+    {
+      "id": 16,
+      "pos": [
+        0.0,
+        1.25,
+        0.5
+      ]
+    },
+    {
+      "id": 17,
+      "pos": [
+        0.0,
+        1.25,
+        1.0
+      ]
+    },
+    {
+      "id": 18,
+      "pos": [
+        0.5,
+        0.75,
+        -1.0
+      ]
+    },
+    {
+      "id": 19,
+      "pos": [
+        0.5,
+        0.75,
+        -0.5
+      ]
+    },
+    {
+      "id": 20,
+      "pos": [
+        0.5,
+        0.75,
+        0.0
+      ]
+    },
+    {
+      "id": 21,
+      "pos": [
+        0.5,
+        0.75,
+        0.5
+      ]
+    },
+    {
+      "id": 22,
+      "pos": [
+        0.5,
+        0.75,
+        1.0
+      ]
+    }
+  ],
+  "struts": [
+    {
+      "id": 32,
+      "a": 1,
+      "b": 3
+    },
+    {
+      "id": 33,
+      "a": 1,
+      "b": 4
+    },
+    {
+      "id": 34,
+      "a": 1,
+      "b": 5
+    },
+    {
+      "id": 35,
+      "a": 1,
+      "b": 9
+    },
+    {
+      "id": 36,
+      "a": 1,
+      "b": 10
+    },
+    {
+      "id": 37,
+      "a": 1,
+      "b": 15
+    },
+    {
+      "id": 38,
+      "a": 1,
+      "b": 16
+    },
+    {
+      "id": 39,
+      "a": 1,
+      "b": 19
+    },
+    {
+      "id": 40,
+      "a": 1,
+      "b": 20
+    },
+    {
+      "id": 41,
+      "a": 1,
+      "b": 21
+    },
+    {
+      "id": 42,
+      "a": 2,
+      "b": 3
+    },
+    {
+      "id": 43,
+      "a": 2,
+      "b": 8
+    },
+    {
+      "id": 44,
+      "a": 2,
+      "b": 13
+    },
+    {
+      "id": 45,
+      "a": 2,
+      "b": 14
+    },
+    {
+      "id": 46,
+      "a": 2,
+      "b": 18
+    },
+    {
+      "id": 47,
+      "a": 3,
+      "b": 4
+    },
+    {
+      "id": 48,
+      "a": 3,
+      "b": 8
+    },
+    {
+      "id": 49,
+      "a": 3,
+      "b": 9
+    },
+    {
+      "id": 50,
+      "a": 3,
+      "b": 14
+    },
+    {
+      "id": 51,
+      "a": 3,
+      "b": 19
+    },
+    {
+      "id": 52,
+      "a": 4,
+      "b": 5
+    },
+    {
+      "id": 53,
+      "a": 4,
+      "b": 15
+    },
+    {
+      "id": 54,
+      "a": 4,
+      "b": 20
+    },
+    {
+      "id": 55,
+      "a": 5,
+      "b": 6
+    },
+    {
+      "id": 56,
+      "a": 5,
+      "b": 10
+    },
+    {
+      "id": 57,
+      "a": 5,
+      "b": 11
+    },
+    {
+      "id": 58,
+      "a": 5,
+      "b": 16
+    },
+    {
+      "id": 59,
+      "a": 5,
+      "b": 21
+    },
+    {
+      "id": 60,
+      "a": 6,
+      "b": 11
+    },
+    {
+      "id": 61,
+      "a": 6,
+      "b": 12
+    },
+    {
+      "id": 62,
+      "a": 6,
+      "b": 16
+    },
+    {
+      "id": 63,
+      "a": 6,
+      "b": 17
+    },
+    {
+      "id": 64,
+      "a": 6,
+      "b": 22
+    },
+    {
+      "id": 65,
+      "a": 7,
+      "b": 8
+    },
+    {
+      "id": 66,
+      "a": 7,
+      "b": 13
+    },
+    {
+      "id": 67,
+      "a": 7,
+      "b": 18
+    },
+    {
+      "id": 68,
+      "a": 8,
+      "b": 9
+    },
+    {
+      "id": 69,
+      "a": 8,
+      "b": 13
+    },
+    {
+      "id": 70,
+      "a": 8,
+      "b": 14
+    },
+    {
+      "id": 71,
+      "a": 8,
+      "b": 18
+    },
+    {
+      "id": 72,
+      "a": 8,
+      "b": 19
+    },
+    {
+      "id": 73,
+      "a": 9,
+      "b": 14
+    },
+    {
+      "id": 74,
+      "a": 9,
+      "b": 15
+    },
+    {
+      "id": 75,
+      "a": 9,
+      "b": 19
+    },
+    {
+      "id": 76,
+      "a": 10,
+      "b": 11
+    },
+    {
+      "id": 77,
+      "a": 10,
+      "b": 16
+    },
+    {
+      "id": 78,
+      "a": 10,
+      "b": 21
+    },
+    {
+      "id": 79,
+      "a": 11,
+      "b": 12
+    },
+    {
+      "id": 80,
+      "a": 11,
+      "b": 16
+    },
+    {
+      "id": 81,
+      "a": 11,
+      "b": 17
+    },
+    {
+      "id": 82,
+      "a": 11,
+      "b": 21
+    },
+    {
+      "id": 83,
+      "a": 11,
+      "b": 22
+    },
+    {
+      "id": 84,
+      "a": 12,
+      "b": 17
+    },
+    {
+      "id": 85,
+      "a": 12,
+      "b": 22
+    },
+    {
+      "id": 86,
+      "a": 13,
+      "b": 14
+    },
+    {
+      "id": 87,
+      "a": 13,
+      "b": 18
+    },
+    {
+      "id": 88,
+      "a": 14,
+      "b": 15
+    },
+    {
+      "id": 89,
+      "a": 14,
+      "b": 18
+    },
+    {
+      "id": 90,
+      "a": 14,
+      "b": 19
+    },
+    {
+      "id": 91,
+      "a": 15,
+      "b": 16
+    },
+    {
+      "id": 92,
+      "a": 15,
+      "b": 20
+    },
+    {
+      "id": 93,
+      "a": 16,
+      "b": 17
+    },
+    {
+      "id": 94,
+      "a": 16,
+      "b": 21
+    },
+    {
+      "id": 95,
+      "a": 16,
+      "b": 22
+    },
+    {
+      "id": 96,
+      "a": 17,
+      "b": 22
+    },
+    {
+      "id": 97,
+      "a": 18,
+      "b": 19
+    },
+    {
+      "id": 98,
+      "a": 19,
+      "b": 20
+    },
+    {
+      "id": 99,
+      "a": 20,
+      "b": 21
+    },
+    {
+      "id": 100,
+      "a": 21,
+      "b": 22
+    }
+  ],
+  "mounts": [
+    {
+      "id": 23,
+      "node_id": 1,
+      "kind": "cab"
+    },
+    {
+      "id": 24,
+      "node_id": 8,
+      "kind": "motor",
+      "dims_override": [
+        0.92,
+        0.44,
+        0.92
+      ],
+      "mass_override_kg": 304.40656,
+      "offset_override": [
+        0.0,
+        0.2,
+        0.0
+      ],
+      "power_scale": 1.6821893,
+      "alternator_kw": 48.0
+    },
+    {
+      "id": 29,
+      "node_id": 7,
+      "kind": "winch",
+      "offset_override": [
+        0.0,
+        0.0,
+        -0.25
+      ]
+    },
+    {
+      "id": 30,
+      "node_id": 14,
+      "kind": "floodlight",
+      "offset_override": [
+        -0.45,
+        0.6,
+        0.0
+      ]
+    },
+    {
+      "id": 31,
+      "node_id": 14,
+      "kind": "floodlight",
+      "offset_override": [
+        0.45,
+        0.6,
+        0.0
+      ]
+    }
+  ],
+  "wheels": [
+    {
+      "id": 25,
+      "node_id": 2,
+      "size": "standard",
+      "tire": "pneumatic",
+      "suspension": "coilover",
+      "custom_radius_m": 0.44,
+      "custom_width_m": 0.34,
+      "hub_lateral_offset_m": -0.39999998
+    },
+    {
+      "id": 26,
+      "node_id": 18,
+      "size": "standard",
+      "tire": "pneumatic",
+      "suspension": "coilover",
+      "custom_radius_m": 0.44,
+      "custom_width_m": 0.34,
+      "hub_lateral_offset_m": 0.39999998
+    },
+    {
+      "id": 27,
+      "node_id": 6,
+      "size": "standard",
+      "tire": "pneumatic",
+      "suspension": "coilover",
+      "custom_radius_m": 0.48,
+      "custom_width_m": 0.38,
+      "hub_lateral_offset_m": -0.45
+    },
+    {
+      "id": 28,
+      "node_id": 22,
+      "size": "standard",
+      "tire": "pneumatic",
+      "suspension": "coilover",
+      "custom_radius_m": 0.48,
+      "custom_width_m": 0.38,
+      "hub_lateral_offset_m": 0.45
+    }
+  ],
+  "chains": [
+    {
+      "motor_id": 24,
+      "wheel_id": 25,
+      "reversed": false
+    },
+    {
+      "motor_id": 24,
+      "wheel_id": 26,
+      "reversed": false
+    },
+    {
+      "motor_id": 24,
+      "wheel_id": 27,
+      "reversed": false
+    },
+    {
+      "motor_id": 24,
+      "wheel_id": 28,
+      "reversed": false
+    }
+  ],
+  "steer_rods": [
+    {
+      "wheel_id": 25,
+      "inverted": false
+    },
+    {
+      "wheel_id": 26,
+      "inverted": false
+    }
+  ],
+  "tracks": [],
+  "cockpit": {
+    "slots": [
+      "biostasis_pod",
+      "radar_hex",
+      "workbench",
+      "panic_box",
+      "empty"
+    ]
+  },
+  "tuning": {
+    "diff": "limited_slip",
+    "spring_scale": 1.0,
+    "damping_scale": 1.0,
+    "grip_scale": 1.08,
+    "frame_flex": true,
+    "allow_fracture": true,
+    "weld_toughness": 1.0
+  },
+  "grid_spec": {
+    "name": "Skeletal Scout Rig",
+    "symmetry_x": true,
+    "cab_cell": [
+      0,
+      0,
+      0
+    ],
+    "cells": [
+      {
+        "pos": [
+          0,
+          0,
+          -3
+        ],
+        "shape": "wedge_front"
+      },
+      {
+        "pos": [
+          0,
+          0,
+          -2
+        ],
+        "shape": "block"
+      },
+      {
+        "pos": [
+          -1,
+          0,
+          -2
+        ],
+        "shape": "wedge_front"
+      },
+      {
+        "pos": [
+          1,
+          0,
+          -2
+        ],
+        "shape": "wedge_front"
+      },
+      {
+        "pos": [
+          0,
+          0,
+          -1
+        ],
+        "shape": "block"
+      },
+      {
+        "pos": [
+          -1,
+          0,
+          -1
+        ],
+        "shape": "slope_side"
+      },
+      {
+        "pos": [
+          1,
+          0,
+          -1
+        ],
+        "shape": "slope_side"
+      },
+      {
+        "pos": [
+          0,
+          0,
+          0
+        ],
+        "shape": "block"
+      },
+      {
+        "pos": [
+          -1,
+          0,
+          0
+        ],
+        "shape": "slope_side"
+      },
+      {
+        "pos": [
+          1,
+          0,
+          0
+        ],
+        "shape": "slope_side"
+      },
+      {
+        "pos": [
+          0,
+          0,
+          1
+        ],
+        "shape": "block"
+      },
+      {
+        "pos": [
+          -1,
+          0,
+          1
+        ],
+        "shape": "slope_side"
+      },
+      {
+        "pos": [
+          1,
+          0,
+          1
+        ],
+        "shape": "slope_side"
+      },
+      {
+        "pos": [
+          0,
+          0,
+          2
+        ],
+        "shape": "block"
+      },
+      {
+        "pos": [
+          -1,
+          0,
+          2
+        ],
+        "shape": "wedge_back"
+      },
+      {
+        "pos": [
+          1,
+          0,
+          2
+        ],
+        "shape": "wedge_back"
+      },
+      {
+        "pos": [
+          0,
+          0,
+          3
+        ],
+        "shape": "wedge_back"
+      },
+      {
+        "pos": [
+          0,
+          1,
+          -2
+        ],
+        "shape": "wedge_front"
+      },
+      {
+        "pos": [
+          0,
+          1,
+          -1
+        ],
+        "shape": "wedge_front"
+      },
+      {
+        "pos": [
+          0,
+          1,
+          1
+        ],
+        "shape": "wedge_back"
+      },
+      {
+        "pos": [
+          0,
+          1,
+          2
+        ],
+        "shape": "wedge_back"
+      }
+    ],
+    "engines": [
+      {
+        "id": 1,
+        "cell": [
+          0,
+          0,
+          -2
+        ],
+        "size_cells": [
+          2,
+          1,
+          2
+        ]
+      }
+    ],
+    "wheels": [
+      {
+        "id": 10,
+        "pos": [
+          -0.9,
+          0.75,
+          -1.25
+        ],
+        "radius_m": 0.44,
+        "width_m": 0.34,
+        "steerable": true
+      },
+      {
+        "id": 11,
+        "pos": [
+          0.9,
+          0.75,
+          -1.25
+        ],
+        "radius_m": 0.44,
+        "width_m": 0.34,
+        "steerable": true
+      },
+      {
+        "id": 12,
+        "pos": [
+          -0.95,
+          0.75,
+          1.25
+        ],
+        "radius_m": 0.48,
+        "width_m": 0.38,
+        "steerable": false
+      },
+      {
+        "id": 13,
+        "pos": [
+          0.95,
+          0.75,
+          1.25
+        ],
+        "radius_m": 0.48,
+        "width_m": 0.38,
+        "steerable": false
+      }
+    ],
+    "accessories": [
+      {
+        "id": 20,
+        "pos": [
+          0.0,
+          0.75,
+          -1.75
+        ],
+        "kind": "winch"
+      },
+      {
+        "id": 21,
+        "pos": [
+          -0.45,
+          1.85,
+          -0.5
+        ],
+        "kind": "floodlight"
+      },
+      {
+        "id": 22,
+        "pos": [
+          0.45,
+          1.85,
+          -0.5
+        ],
+        "kind": "floodlight"
+      }
+    ],
+    "drivetrain": "awd_lsd",
+    "suspension": "coilover",
+    "tire": "pneumatic",
+    "plating": "bare_skeleton",
+    "paint_swatch": 0,
+    "clearance_cells": [
+      [
+        -1,
+        0,
+        -2
+      ],
+      [
+        -1,
+        0,
+        -1
+      ],
+      [
+        -1,
+        0,
+        2
+      ],
+      [
+        1,
+        0,
+        -2
+      ],
+      [
+        1,
+        0,
+        -1
+      ],
+      [
+        1,
+        0,
+        2
+      ]
+    ]
+  }
+}

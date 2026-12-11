@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 pub const TUBE_WIDTH_M: f32 = 0.10;
 pub const TUBE_LINEAR_DENSITY_KG_PER_M: f32 = 28.0;
+pub const SPACEFRAME_LINEAR_DENSITY_KG_PER_M: f32 = 9.5;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct CuboidPart {
@@ -115,18 +116,28 @@ pub struct AssemblySummary {
     pub motor_count: usize,
     pub driven_wheel_count: usize,
     pub steered_wheel_count: usize,
+    pub generated_kw: f32,
+    pub used_kw: f32,
+    pub power_efficiency: f32,
+    pub visibility_pct: f32,
+    pub floodlight_count: usize,
     pub radar: CompromiseRadar,
 }
 
 pub fn analyze_blueprint(bp: &Blueprint) -> AssemblySummary {
     let mut cuboids = Vec::new();
 
+    let tube_density = if bp.grid_spec.is_some() {
+        SPACEFRAME_LINEAR_DENSITY_KG_PER_M
+    } else {
+        TUBE_LINEAR_DENSITY_KG_PER_M
+    };
     for s in &bp.struts {
         if let (Some(pa), Some(pb)) = (bp.node_pos(s.a), bp.node_pos(s.b)) {
             let delta = pb - pa;
             let len = delta.length();
             if len > 1e-3 {
-                let mass = len * TUBE_LINEAR_DENSITY_KG_PER_M;
+                let mass = len * tube_density;
                 let center = (pa + pb) * 0.5;
                 let rot = Quat::from_rotation_arc(Vec3::new(0.0, 0.0, 1.0), delta * (1.0 / len));
                 cuboids.push(CuboidPart {
@@ -151,19 +162,50 @@ pub fn analyze_blueprint(bp: &Blueprint) -> AssemblySummary {
     }
 
     let mut motor_count = 0usize;
+    let mut total_power_units = 0.0_f32;
+    let mut generated_kw = 0.0_f32;
+    let mut used_kw = 0.0_f32;
+    let mut armor_mass_kg = 0.0_f32;
+    let mut radar_cam_count = 0usize;
+    let mut floodlight_count = 0usize;
+
     for m in &bp.mounts {
         if let Some(np) = bp.node_pos(m.node_id) {
             if m.kind == MountKind::Motor {
                 motor_count += 1;
+                total_power_units += m.effective_power_scale();
+                generated_kw += m.generated_kw();
+            } else if m.kind == MountKind::Armor {
+                armor_mass_kg += m.effective_mass_kg();
+            } else if m.kind == MountKind::RadarCam {
+                radar_cam_count += 1;
+            } else if m.kind == MountKind::Floodlight {
+                floodlight_count += 1;
             }
+            used_kw += m.kind.power_draw_kw();
             cuboids.push(CuboidPart {
-                mass: m.kind.mass_kg(),
-                center: np + m.kind.local_offset(),
-                dims: m.kind.dimensions_m(),
+                mass: m.effective_mass_kg(),
+                center: np + m.effective_offset(),
+                dims: m.effective_dims_m(),
                 rotation: Quat::IDENTITY,
             });
         }
     }
+
+    let power_efficiency = if motor_count == 0 {
+        0.0
+    } else if used_kw <= generated_kw + 0.01 {
+        1.0
+    } else {
+        // Alternator overload browns out systems & saps tractive torque unless you grow the engine!
+        (generated_kw / used_kw.max(1.0)).clamp(0.48, 1.0)
+    };
+
+    // Cockpit Sightline Visibility: Bare skeleton = 100%, heavy armor plating shutters sightlines down to 42%,
+    // while mounting Radar/Thermal Camera pods restores situational visibility (at the cost of kW draw!).
+    let armor_occlusion = (armor_mass_kg / 480.0).clamp(0.0, 0.58) * 100.0;
+    let cam_restore = (radar_cam_count as f32) * 32.0 * power_efficiency.max(0.5);
+    let visibility_pct = (100.0 - armor_occlusion + cam_restore).clamp(35.0, 100.0);
 
     let sprung = assemble_cuboids(&cuboids);
 
@@ -178,19 +220,20 @@ pub fn analyze_blueprint(bp: &Blueprint) -> AssemblySummary {
 
     for w in &bp.wheels {
         if let Some(np) = bp.node_pos(w.node_id) {
-            unsprung_mass += w.size.mass_kg();
-            let half_w = 0.5 * w.size.width_m();
-            min_x = min_x.min(np.x - half_w);
-            max_x = max_x.max(np.x + half_w);
+            unsprung_mass += w.mass_kg();
+            let hub_x = np.x + w.lateral_offset_m();
+            let half_w = 0.5 * w.width_m();
+            min_x = min_x.min(hub_x - half_w);
+            max_x = max_x.max(hub_x + half_w);
             min_z = min_z.min(np.z);
             max_z = max_z.max(np.z);
 
             let est_corner_n = ((sprung.total_mass * 9.81) / (bp.wheels.len().max(1) as f32)).max(0.0);
-            let k_s = w.size.spring_k() * bp.tuning.spring_scale.max(0.35);
-            let squat = (est_corner_n / k_s).clamp(0.0, w.size.rest_travel_m() * 0.75);
-            let ground_y_local = np.y - (w.size.rest_travel_m() - squat) - w.size.radius_m();
+            let k_s = w.spring_k() * bp.tuning.spring_scale.max(0.35);
+            let squat = (est_corner_n / k_s).clamp(0.0, w.rest_travel_m() * 0.75);
+            let ground_y_local = np.y - (w.rest_travel_m() - squat) - w.radius_m();
             avg_axle_ground_offset += ground_y_local;
-            avg_radius += w.size.radius_m();
+            avg_radius += w.radius_m();
             wheel_count += 1;
         }
     }
@@ -239,7 +282,7 @@ pub fn analyze_blueprint(bp: &Blueprint) -> AssemblySummary {
         .iter()
         .filter_map(|m| {
             let np = bp.node_pos(m.node_id)?;
-            Some(np.y + m.kind.local_offset().y - 0.5 * m.kind.dimensions_m().y)
+            Some(np.y + m.effective_offset().y - 0.5 * m.effective_dims_m().y)
         })
         .fold(f32::INFINITY, f32::min);
     let lowest_belly = min_body_node_y.min(min_mount_bottom_y);
@@ -272,10 +315,17 @@ pub fn analyze_blueprint(bp: &Blueprint) -> AssemblySummary {
         &sprung,
         track_width_m,
         wheelbase_m,
+        front_pct,
+        rear_pct,
         static_tip_angle_deg,
         clearance_m,
         avg_radius,
         motor_count,
+        total_power_units,
+        power_efficiency,
+        used_kw,
+        generated_kw,
+        visibility_pct,
         driven_wheel_count,
         steered_wheel_count,
     );
@@ -294,6 +344,11 @@ pub fn analyze_blueprint(bp: &Blueprint) -> AssemblySummary {
         motor_count,
         driven_wheel_count,
         steered_wheel_count,
+        generated_kw,
+        used_kw,
+        power_efficiency,
+        visibility_pct,
+        floodlight_count,
         radar,
     }
 }
@@ -305,53 +360,171 @@ fn compute_compromise_radar(
     sprung: &MassProperties,
     track_width_m: f32,
     wheelbase_m: f32,
+    front_pct: f32,
+    rear_pct: f32,
     tip_deg: f32,
     clearance_m: f32,
     avg_radius: f32,
     motor_count: usize,
+    total_power_units: f32,
+    power_efficiency: f32,
+    used_kw: f32,
+    generated_kw: f32,
+    visibility_pct: f32,
     driven_wheels: usize,
     steered_wheels: usize,
 ) -> CompromiseRadar {
+    use crate::blueprint::{SuspensionKind, TireKind};
     let total_wheels = bp.wheels.len();
     let track_loops = bp.tracks.len();
     let (rigidity, unbraced_heavy_leaves) = structural_rigidity_score(bp);
 
-    let drive_hookup = if total_wheels > 0 && driven_wheels > 0 {
-        (0.45 + 0.55 * (driven_wheels as f32 / total_wheels as f32)).clamp(0.0, 1.0)
+    // Driven-axle weight distribution factor (FWD vs RWD vs AWD reflects real weight over driven tires!)
+    let mut front_driven = 0usize;
+    let mut rear_driven = 0usize;
+    let mid_z = if !bp.wheels.is_empty() {
+        let min_wz = bp
+            .wheels
+            .iter()
+            .filter_map(|w| bp.node_pos(w.node_id).map(|p| p.z))
+            .fold(f32::INFINITY, f32::min);
+        let max_wz = bp
+            .wheels
+            .iter()
+            .filter_map(|w| bp.node_pos(w.node_id).map(|p| p.z))
+            .fold(f32::NEG_INFINITY, f32::max);
+        0.5 * (min_wz + max_wz)
     } else {
         0.0
     };
-    let ptw = (motor_count as f32 * 580.0) / gross_mass.max(250.0);
-    let punch = (ptw * drive_hookup).clamp(0.04, 1.0);
+    for w in &bp.wheels {
+        let is_driven = bp.chains.iter().any(|c| c.wheel_id == w.id)
+            || bp.tracks.iter().any(|t| t.wheel_ids.contains(&w.id));
+        if is_driven {
+            if let Some(np) = bp.node_pos(w.node_id) {
+                if np.z <= mid_z {
+                    front_driven += 1;
+                } else {
+                    rear_driven += 1;
+                }
+            }
+        }
+    }
+    let driven_load_frac = match (front_driven > 0, rear_driven > 0) {
+        (true, true) => 1.0,
+        (true, false) => (front_pct / 100.0).clamp(0.22, 0.90),
+        (false, true) => (rear_pct / 100.0).clamp(0.22, 0.90),
+        (false, false) => 0.0,
+    };
 
+    // Aggregate suspension & tire archetype trade-off modifiers across wheels
+    let mut susp_punch = 0.0_f32;
+    let mut susp_climb = 0.0_f32;
+    let mut susp_nimble = 0.0_f32;
+    let mut susp_planted = 0.0_f32;
+    let mut susp_clear = 0.0_f32;
+    let mut susp_heft = 0.0_f32;
+    let mut tire_punch = 0.0_f32;
+    let mut tire_climb = 0.0_f32;
+    let mut tire_nimble = 0.0_f32;
+    let mut tire_heft = 0.0_f32;
+    if total_wheels > 0 {
+        let inv_w = 1.0 / (total_wheels as f32);
+        for w in &bp.wheels {
+            match w.suspension {
+                SuspensionKind::Coilover => {
+                    susp_nimble += 0.05 * inv_w;
+                    susp_planted += 0.02 * inv_w;
+                }
+                SuspensionKind::TrailingArm => {
+                    susp_punch += 0.04 * inv_w;
+                    susp_climb += 0.06 * inv_w;
+                    susp_clear += 0.04 * inv_w;
+                    susp_nimble -= 0.04 * inv_w;
+                }
+                SuspensionKind::LiveAxle => {
+                    susp_planted += 0.06 * inv_w;
+                    susp_climb += 0.05 * inv_w;
+                    susp_heft += 0.04 * inv_w;
+                    susp_nimble -= 0.07 * inv_w;
+                }
+            }
+            match w.tire {
+                TireKind::Pneumatic => {
+                    tire_climb += 0.04 * inv_w;
+                    tire_punch += 0.03 * inv_w;
+                }
+                TireKind::Solid => {
+                    tire_nimble += 0.05 * inv_w;
+                    tire_heft += 0.04 * inv_w;
+                    tire_climb -= 0.07 * inv_w;
+                    tire_punch -= 0.03 * inv_w;
+                }
+            }
+        }
+    }
+
+    let drive_hookup = if total_wheels > 0 && driven_wheels > 0 {
+        ((0.40 + 0.35 * (driven_wheels as f32 / total_wheels as f32) + 0.28 * driven_load_frac))
+            .clamp(0.0, 1.05)
+    } else {
+        0.0
+    };
+    let ptw = (total_power_units * 580.0 * power_efficiency) / gross_mass.max(250.0);
+    let punch = (ptw * drive_hookup + susp_punch + tire_punch).clamp(0.04, 1.0);
+
+    let diff_climb_bonus = match bp.tuning.diff {
+        crate::blueprint::DiffKind::Open => -0.06,
+        crate::blueprint::DiffKind::LimitedSlip => 0.04,
+        crate::blueprint::DiffKind::Locked => 0.13,
+    };
     let track_bonus = (track_loops as f32 * 0.24).min(0.48);
     let climb = if driven_wheels == 0 || total_wheels == 0 {
         0.06
     } else {
-        ((avg_radius / 0.72) * 0.52
-            + (driven_wheels as f32 / total_wheels.max(1) as f32) * 0.28
+        ((avg_radius / 0.72) * 0.44
+            + (driven_wheels as f32 / total_wheels.max(1) as f32) * 0.24
+            + driven_load_frac * 0.10
+            + diff_climb_bonus
+            + susp_climb
+            + tire_climb
             + track_bonus)
             .clamp(0.08, 1.0)
     };
 
+    let diff_turn_factor = match bp.tuning.diff {
+        crate::blueprint::DiffKind::Open => 1.04,
+        crate::blueprint::DiffKind::LimitedSlip => 1.0,
+        crate::blueprint::DiffKind::Locked => 0.88, // Locked spool scrubs tighter turns on dry tarmac!
+    };
     let i_yy = sprung.inertia_com.m[1][1].max(150.0);
     let inertia_factor = (750.0 / i_yy).clamp(0.18, 1.05);
     let steer_authority = if steered_wheels > 0 {
-        0.85
+        0.85 * diff_turn_factor
     } else if track_loops >= 2 && driven_wheels >= 4 {
         let ratio = (track_width_m / wheelbase_m.max(0.8)).clamp(0.35, 1.2);
         0.58 * ratio
     } else {
         0.10
     };
-    let nimble = (steer_authority * inertia_factor).clamp(0.06, 1.0);
-    let planted = (tip_deg / 52.0).clamp(0.05, 1.0);
-    let clearance = (clearance_m / 1.55).clamp(0.08, 1.0);
+    let nimble = (steer_authority * inertia_factor + susp_nimble + tire_nimble).clamp(0.06, 1.0);
+    let planted = (tip_deg / 52.0 + susp_planted).clamp(0.05, 1.0);
+    let clearance = (clearance_m / 1.55 + susp_clear).clamp(0.08, 1.0);
     // Heft blends gross momentum with structural truss rigidity!
     let mass_norm = ((gross_mass - 350.0) / 1200.0).clamp(0.12, 1.0);
-    let heft = (0.65 * mass_norm + 0.35 * rigidity).clamp(0.10, 1.0);
+    let heft = (0.65 * mass_norm + 0.35 * rigidity + susp_heft + tire_heft).clamp(0.10, 1.0);
 
     let mut warnings = Vec::new();
+    if motor_count > 0 && used_kw > generated_kw + 0.1 {
+        warnings.push(format!(
+            "Alternator overloaded ({used_kw:.0} / {generated_kw:.0} kW) — scale Engine larger or lights/punch brown out!"
+        ));
+    }
+    if visibility_pct < 68.0 {
+        warnings.push(format!(
+            "Armor shutters Cab view to {visibility_pct:.0}% — bolt on a Radar/Camera pod (+kW) to see!"
+        ));
+    }
     if unbraced_heavy_leaves > 0 {
         warnings.push(
             "Unbraced cantilever beam holding heavy mass — add a triangle brace or it will sag & snap!".into(),

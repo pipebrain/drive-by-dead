@@ -2,6 +2,7 @@ pub mod assembly;
 pub mod blueprint;
 pub mod circuit;
 pub mod frame_flex;
+pub mod grid_compiler;
 pub mod math;
 pub mod sim;
 pub mod terrain;
@@ -22,6 +23,11 @@ pub use circuit::{
     CIRCUIT_START_POS, CIRCUIT_START_YAW,
 };
 pub use frame_flex::{FrameFlexSolver, StrutTelemetry};
+pub use grid_compiler::{
+    compile_grid_blueprint, grid_cell_to_local, local_to_grid_cell, AccessoryKind, CellShape,
+    DrivetrainArchetype, GridAccessory, GridBlueprint, GridCell, GridEngine, GridWheel,
+    PlatingMode, GRID_CELL_M,
+};
 pub use math::{Mat3, Quat, Vec3};
 pub use sim::{ControlInput, Quicksave, SimWorld, DEFAULT_DT};
 pub use terrain::{sample_flat_lane, sample_proving_yard, SurfaceId};
@@ -583,5 +589,91 @@ mod tests {
             stilt.completed,
             hatch.peak_roll_deg
         );
+    }
+
+    /// Grid-to-Skeletal-Chassis Auto-Solver: verify a 2-layer-tall sculpted volume compiles into a stiffer,
+    /// lower-stress 3D Warren spaceframe than a 1-layer-thin plank holding the exact same volumetric 2x2x2 engine!
+    #[test]
+    fn grid_compiler_deep_hull_is_stiffer_than_thin_plank_and_scales_volumetric_engine() {
+        let mut thin = GridBlueprint::preset_cab_nucleus();
+        thin.cells.clear();
+        for gz in -4..=1 {
+            thin.add_cell([0, 0, gz], CellShape::Block);
+        }
+        thin.engines.clear();
+        thin.place_or_resize_engine([0, 0, -4], [2, 2, 2]); // Heavy 8-cell big-block out on the nose!
+
+        let mut deep = thin.clone();
+        for gz in -4..=1 {
+            deep.add_cell([0, 1, gz], CellShape::WedgeFront); // Add 2nd vertical layer -> 3D Warren truss!
+        }
+
+        let mut thin_bp = thin.compile_default();
+        thin_bp.tuning.allow_fracture = false;
+        let mut deep_bp = deep.compile_default();
+        deep_bp.tuning.allow_fracture = false;
+
+        let mut w_thin = SimWorld::new(thin_bp);
+        let mut w_deep = SimWorld::new(deep_bp);
+        for _ in 0..90 {
+            w_thin.step(ControlInput::default(), DEFAULT_DT);
+            w_deep.step(ControlInput::default(), DEFAULT_DT);
+        }
+
+        assert!(
+            w_thin.flex.max_stress_ratio > w_deep.flex.max_stress_ratio * 1.45,
+            "1-layer thin plank should suffer much higher root bending stress ({:.3}) than 2-layer Warren-trussed hull ({:.3})",
+            w_thin.flex.max_stress_ratio,
+            w_deep.flex.max_stress_ratio
+        );
+
+        // Also verify scaling engine bounding box increases torque, mass, and alternator kW!
+        let mut small_eng = GridBlueprint::preset_cab_nucleus();
+        small_eng.engines[0].size_cells = [1, 1, 1];
+        let mut big_eng = small_eng.clone();
+        big_eng.engines[0].size_cells = [2, 2, 2];
+
+        let s_small = analyze_blueprint(&small_eng.compile_default());
+        let s_big = analyze_blueprint(&big_eng.compile_default());
+        assert!(s_big.generated_kw > s_small.generated_kw + 45.0);
+        assert!(s_big.gross_mass > s_small.gross_mass + 350.0);
+        assert!(s_big.radar.punch > s_small.radar.punch);
+    }
+
+    /// Resizable wheels, BareSkeleton -> HeavyArmor sightline occlusion, RadarCam restoration, and kW brownout.
+    #[test]
+    fn grid_compiler_resizable_wheels_armor_occlusion_and_alternator_budget() {
+        let mut grid = GridBlueprint::preset_skeletal_runner();
+        let s_base = analyze_blueprint(&grid.compile_default());
+        assert_eq!(s_base.visibility_pct, 100.0, "BareSkeleton has 100% Cab visibility");
+
+        // Grow all 4 wheels to monster 0.72m radius x 0.56m width -> clearance & climb jump up!
+        for w in &mut grid.wheels {
+            w.radius_m = 0.72;
+            w.width_m = 0.56;
+        }
+        let s_big_wheels = analyze_blueprint(&grid.compile_default());
+        assert!(s_big_wheels.clearance_m > s_base.clearance_m + 0.12);
+        assert!(s_big_wheels.radar.climb > s_base.radar.climb);
+
+        // Step plating to HeavyArmor -> gross mass & heft rise, punch & visibility drop!
+        grid.plating = PlatingMode::HeavyArmor;
+        let s_armored = analyze_blueprint(&grid.compile_default());
+        assert!(s_armored.gross_mass > s_big_wheels.gross_mass + 350.0);
+        assert!(s_armored.visibility_pct < 65.0);
+        assert!(s_armored.radar.punch < s_big_wheels.radar.punch);
+
+        // Mount a RadarCam pod -> restores visibility while drawing +8 kW!
+        grid.toggle_accessory([0.0, 2.0, 0.0], AccessoryKind::RadarCam);
+        let s_cam = analyze_blueprint(&grid.compile_default());
+        assert!(s_cam.visibility_pct > s_armored.visibility_pct + 25.0);
+        assert!((s_cam.used_kw - (s_armored.used_kw + 8.0)).abs() < 0.1);
+
+        // Shrink engine to tiny 1x1x1 (18 kW) and overload with Floodlights -> alternator brownout (< 1.0 efficiency)!
+        grid.engines[0].size_cells = [1, 1, 1];
+        grid.toggle_accessory([-0.5, 1.8, -1.0], AccessoryKind::Floodlight); // symmetric pair = +9 kW
+        let s_overload = analyze_blueprint(&grid.compile_default());
+        assert!(s_overload.used_kw > s_overload.generated_kw);
+        assert!(s_overload.power_efficiency < 0.90);
     }
 }

@@ -1,6 +1,7 @@
 import init, { WasmSim } from './pkg/dbd_wasm.js';
 import {
   Renderer,
+  SWATCH_PALETTE,
   chassisToWorld,
   mat4LookAt,
   mat4Mul,
@@ -25,18 +26,39 @@ const MODULE_LABELS = {
 };
 
 const TOOL_HINTS = {
-  move: 'DRAG NODE: Left-drag any gold node on X/Z (hold Shift while dragging to raise stilts or slam height!).',
-  extrude: 'PULL TUBE: Drag from any gold node to weld a 0.25m steel beam — triangulate glowing red cantilevers so they stop sagging!',
-  wheel: '3D WHEEL: Click any frame node to bolt on or cycle Small → Standard → Monster 3D cylinder-torus tires.',
-  suspension: 'SUSPENSION LINKAGE: Click any wheel to cycle COILOVER (cyan) → TRAILING ARM (orange anti-squat) → SOLID LIVE AXLE + ARB (red)!',
-  tire: '3D TIRE CARCASS: Click any wheel to toggle PNEUMATIC BALLOON (cushions curbs, high grip) ↔ SOLID SCRAP RIM (stiff, hammers frame stress)!',
-  track: 'TRACK BELT: Click Wheel 1, then Wheel 2 on the same side to wrap/unwrap a shared Tank Track!',
-  cab: 'MOVE BIOSTASIS CAB: Click any frame node to relocate your sealed cockpit (roof stilts, nose cab-over, sidecar!).',
-  motor: 'MOTOR: Click a frame node to bolt on (or remove) a scrap V-twin Motor block.',
-  weight: '200KG SLAB: Click a frame node to bolt on (or remove) a 200 kg ballast slab to shift CoM and test beam bending!',
-  chain: 'DRIVE CHAIN: Click a green Motor block, then click any Wheel/Sprocket to wire power!',
-  steer: 'STEER ROD: Click any unwrapped Wheel to attach a Steering Tie-Rod (2nd click inverts for 4WS counter-steer, 3rd removes).',
-  delete: 'STRIP / CUT: Click a node once to strip its wheel/organ; click a bare node to cut it and its tubes.',
+  sculpt: 'SCULPT HULL: Click any glowing face to sprout a 0.50m block/wedge & auto-solve internal 3D Warren trusses! Hold Shift+Click to carve.',
+  wheel: 'RESIZABLE 3D WHEEL: Click any hull side to slap on wishbone wheels, or drag an existing wheel (Up/Down = Radius, Left/Right = Width)!',
+  engine: 'VOLUMETRIC ENGINE (L×W×H): Click anywhere (nose, mid, tail, roof, twin!) to drop/select an engine; scale W×H×L for Torque + Alternator kW!',
+  gear: 'HARDPOINT GEAR: Click any surface on the Cab or hull to bolt on Night Floodlights (4.5 kW), Starter Winch (3 kW), or Radar/Cam Pod (8 kW).',
+  strip: 'STRIP / CARVE: Click any wheel, engine, floodlight/winch/cam, or hull block to strip it off cleanly.',
+  move: 'PRO DRAG NODE: Left-drag any gold frame node on X/Z (hold Shift while dragging to raise stilts or slam height!).',
+  extrude: 'PRO WELD TUBE: Drag from any gold node to hand-weld a 0.25m steel beam.',
+  track: 'WRAP TRACK BELT: Click Wheel 1, then Wheel 2 on the same side to wrap/unwrap a Tank Track!',
+  cab: 'RELOCATE CAB: Click any frame node to relocate your Sealed Biostasis Cockpit.',
+};
+
+const DRIVETRAIN_LABELS = {
+  fwd: 'FRONT PULL (FWD)',
+  rwd: 'REAR PUSH (RWD)',
+  awd_lsd: 'ALL-WHEEL (AWD)',
+  locked4x4: 'LOCKED CRAWLER',
+};
+
+const SUSP_LABELS = {
+  coilover: 'STREET COIL',
+  trailing_arm: 'BAJA TRAILING',
+  live_axle: 'SOLID AXLE + ARB',
+};
+
+const TIRE_LABELS = {
+  pneumatic: 'BALLOON GRIP',
+  solid: 'SOLID SCRAP RIM',
+};
+
+const PLATING_LABELS = {
+  bare_skeleton: 'BARE SKELETON',
+  sheet_skin: 'SCRAP SHEET SKIN',
+  heavy_armor: 'HEAVY ARMOR',
 };
 
 async function boot() {
@@ -45,11 +67,21 @@ async function boot() {
 
   const canvas = document.getElementById('glCanvas');
   const renderer = new Renderer(canvas, sim);
+  const topBarEl = document.querySelector('.top-bar');
+  if (topBarEl && typeof ResizeObserver !== 'undefined') {
+    const syncTopBarHeight = () => {
+      document.documentElement.style.setProperty('--topbar-h', `${topBarEl.offsetHeight}px`);
+    };
+    syncTopBarHeight();
+    new ResizeObserver(syncTopBarHeight).observe(topBarEl);
+  }
 
   const btnModeToggle = document.getElementById('btnModeToggle');
   const btnCamera = document.getElementById('btnCamera');
+  const btnNightMode = document.getElementById('btnNightMode');
   const btnEnterVR = document.getElementById('btnEnterVR');
   const gamepadBadge = document.getElementById('gamepadBadge');
+  const btnNucleus = document.getElementById('btnNucleus');
   const chkSymmetry = document.getElementById('chkSymmetry');
   const btnUndo = document.getElementById('btnUndo');
   const btnQuicksave = document.getElementById('btnQuicksave');
@@ -78,6 +110,38 @@ async function boot() {
   const benchmarkWrap = document.getElementById('benchmarkWrap');
   const benchmarkBody = document.getElementById('benchmarkBody');
 
+  // Sub-bar & Stepper DOM references
+  const subSculpt = document.getElementById('subSculpt');
+  const subWheel = document.getElementById('subWheel');
+  const subEngine = document.getElementById('subEngine');
+  const subGear = document.getElementById('subGear');
+  const subProTubes = document.getElementById('subProTubes');
+  const btnProTubesToggle = document.getElementById('btnProTubesToggle');
+
+  const rngWheelRadius = document.getElementById('rngWheelRadius');
+  const rngWheelWidth = document.getElementById('rngWheelWidth');
+  const lblWheelR = document.getElementById('lblWheelR');
+  const lblWheelW = document.getElementById('lblWheelW');
+
+  const rngEngW = document.getElementById('rngEngW');
+  const rngEngH = document.getElementById('rngEngH');
+  const rngEngL = document.getElementById('rngEngL');
+  const lblEngW = document.getElementById('lblEngW');
+  const lblEngH = document.getElementById('lblEngH');
+  const lblEngL = document.getElementById('lblEngL');
+  const lblEngSpec = document.getElementById('lblEngSpec');
+
+  const valStepDrive = document.getElementById('valStepDrive');
+  const valStepSusp = document.getElementById('valStepSusp');
+  const valStepTire = document.getElementById('valStepTire');
+  const valStepPlate = document.getElementById('valStepPlate');
+  const valStepPaint = document.getElementById('valStepPaint');
+  const rowStepPaint = document.getElementById('rowStepPaint');
+  const lblPowerKw = document.getElementById('lblPowerKw');
+  const barPowerFill = document.getElementById('barPowerFill');
+  const lblVisPct = document.getElementById('lblVisPct');
+  const barVisFill = document.getElementById('barVisFill');
+
   // Physics v1 Lab Controls
   const selDiff = document.getElementById('selDiff');
   const rngSpring = document.getElementById('rngSpring');
@@ -95,21 +159,33 @@ async function boot() {
     mode: 'build',
     camMode: 'orbit',
     insideCab: false,
-    tool: 'move',
+    nightMode: false,
+    tool: 'sculpt',
+    sculptShape: 'block',
+    gearKind: 'floodlight',
+    wheelRadius: 0.44,
+    wheelWidth: 0.34,
+    engSize: [2, 1, 2],
+    selectedWheelMountId: null,
+    selectedGridWheelId: null,
+    selectedMotorMountId: null,
+    selectedGridEngineId: null,
     selectedNodeId: null,
     hoverNodeId: null,
-    pendingMotorId: null,
+    hoverGhost: null,
     pendingWheelId: null,
     selectedCockpitSlot: null,
     previewExtrude: null,
+    showRawNodes: false,
+    proDrawerOpen: false,
     steerVisual: 0,
     autopilot: false,
   };
 
   const cam = {
-    yaw: 0.62,
-    pitch: 0.34,
-    dist: 6.4,
+    yaw: 0.64,
+    pitch: 0.36,
+    dist: 6.2,
     cabLookYaw: 0,
     cabLookPitch: -0.06,
     orbiting: false,
@@ -119,12 +195,48 @@ async function boot() {
 
   let activeDrag = null;
   let latestSnap = JSON.parse(sim.state_json());
+  let ghostRadarVals = null;
+  let prevRadarVals = extractRadarArray(latestSnap.summary.radar);
   let prevBrokenGantry = 0;
   let prevBrokenProps = 0;
   let prevCollapsed = false;
   let lastProjMatrix = null;
   let lastEyePos = [0, 2, 5];
   let lastTargetPos = [0, 1, 0];
+
+  function extractRadarArray(r) {
+    return [r.punch, r.climb, r.nimble, r.planted, r.clearance, r.heft];
+  }
+
+  function snapshotRadarBeforeEdit() {
+    ghostRadarVals = [...prevRadarVals];
+  }
+
+  function toggleNightMode() {
+    uiState.nightMode = !uiState.nightMode;
+    btnNightMode.textContent = uiState.nightMode ? '🌙 PITCH NIGHT (L)' : '☀ DAYLIGHT (L)';
+    btnNightMode.classList.toggle('is-night', uiState.nightMode);
+    const lights = latestSnap.summary?.floodlight_count || 0;
+    if (uiState.nightMode) {
+      flashBanner(
+        lights > 0
+          ? `PITCH NIGHT ACTIVE — ${lights} FLOODLIGHT${lights > 1 ? 'S' : ''} ILLUMINATING PROVING YARD!`
+          : 'PITCH NIGHT ACTIVE — NO FLOODLIGHTS MOUNTED! SELECT GEAR (4) TO BOLT ON LIGHTS!',
+        lights === 0
+      );
+    } else {
+      flashBanner('DAYLIGHT RESTORED', false);
+    }
+  }
+  btnNightMode.addEventListener('click', toggleNightMode);
+
+  btnNucleus.addEventListener('click', () => {
+    snapshotRadarBeforeEdit();
+    sim.strip_to_cab_nucleus();
+    selectTool('sculpt');
+    refreshSnapshot(true);
+    flashBanner('SEALED BIOSTASIS CAB NUCLEUS READY — CLICK ANY FACE TO SPROUT YOUR RIG!', false);
+  });
 
   function pushTuningToSim() {
     valSpring.textContent = Number(rngSpring.value).toFixed(1) + '×';
@@ -164,6 +276,169 @@ async function boot() {
     el.addEventListener('change', pushTuningToSim);
   });
 
+  function updateEngineSpecLabel() {
+    const [w, h, l] = uiState.engSize;
+    const vol = w * h * l;
+    const kw = Math.round(8 + 10 * vol);
+    const kg = Math.round(95 * Math.pow(vol, 0.84));
+    const cylName = vol <= 1 ? 'PIT 2-CYL' : (vol <= 2 ? 'INLINE-4' : (vol <= 4 ? 'SCRAP V8' : (vol <= 8 ? 'BLOWN V12' : 'LEVIATHAN DIESEL')));
+    lblEngW.textContent = String(w);
+    lblEngH.textContent = String(h);
+    lblEngL.textContent = String(l);
+    lblEngSpec.textContent = `${w}×${h}×${l} ${cylName} · ${kw} kW · ${kg} kg`;
+  }
+  updateEngineSpecLabel();
+
+  // Sub-bar interactions
+  document.querySelectorAll('[data-shape]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      uiState.sculptShape = btn.dataset.shape;
+      document.querySelectorAll('[data-shape]').forEach((b) => b.classList.toggle('active', b === btn));
+    });
+  });
+
+  document.querySelectorAll('[data-gear]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      uiState.gearKind = btn.dataset.gear;
+      document.querySelectorAll('[data-gear]').forEach((b) => b.classList.toggle('active', b === btn));
+    });
+  });
+
+  function applyWheelSliderEdit(recordUndo) {
+    uiState.wheelRadius = Number(rngWheelRadius.value);
+    uiState.wheelWidth = Number(rngWheelWidth.value);
+    lblWheelR.textContent = uiState.wheelRadius.toFixed(2) + 'm';
+    lblWheelW.textContent = uiState.wheelWidth.toFixed(2) + 'm';
+
+    const targetId = uiState.selectedGridWheelId ?? uiState.selectedWheelMountId;
+    if (targetId != null) {
+      if (recordUndo) snapshotRadarBeforeEdit();
+      sim.resize_wheel_live(targetId, uiState.wheelRadius, uiState.wheelWidth, recordUndo);
+      refreshSnapshot(true);
+    }
+  }
+  rngWheelRadius.addEventListener('pointerdown', () => snapshotRadarBeforeEdit());
+  rngWheelWidth.addEventListener('pointerdown', () => snapshotRadarBeforeEdit());
+  rngWheelRadius.addEventListener('input', () => applyWheelSliderEdit(false));
+  rngWheelWidth.addEventListener('input', () => applyWheelSliderEdit(false));
+  rngWheelRadius.addEventListener('change', () => applyWheelSliderEdit(true));
+  rngWheelWidth.addEventListener('change', () => applyWheelSliderEdit(true));
+
+  document.querySelectorAll('[data-wheel-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const [r, w] = btn.dataset.wheelPreset.split(',').map(Number);
+      uiState.wheelRadius = r;
+      uiState.wheelWidth = w;
+      rngWheelRadius.value = String(r);
+      rngWheelWidth.value = String(w);
+      lblWheelR.textContent = r.toFixed(2) + 'm';
+      lblWheelW.textContent = w.toFixed(2) + 'm';
+      snapshotRadarBeforeEdit();
+      sim.resize_all_wheels_live(r, w, true);
+      refreshSnapshot(true);
+    });
+  });
+
+  function applyEngineSliderEdit(recordUndo) {
+    uiState.engSize = [Number(rngEngW.value), Number(rngEngH.value), Number(rngEngL.value)];
+    updateEngineSpecLabel();
+    let eid = uiState.selectedGridEngineId;
+    if (eid == null && latestSnap.blueprint.grid_spec?.engines?.length) {
+      eid = latestSnap.blueprint.grid_spec.engines[0].id;
+      uiState.selectedGridEngineId = eid;
+    }
+    if (eid != null) {
+      if (recordUndo) snapshotRadarBeforeEdit();
+      sim.resize_engine_live(eid, uiState.engSize[0], uiState.engSize[1], uiState.engSize[2], recordUndo);
+      refreshSnapshot(true);
+    }
+  }
+  [rngEngW, rngEngH, rngEngL].forEach((el) => {
+    el.addEventListener('pointerdown', () => snapshotRadarBeforeEdit());
+    el.addEventListener('input', () => applyEngineSliderEdit(false));
+    el.addEventListener('change', () => applyEngineSliderEdit(true));
+  });
+
+  // Compromise Radar Left/Right (`◀ OPTION ▶`) Trade-Off Steppers!
+  document.querySelectorAll('[data-step-cat]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const cat = btn.dataset.stepCat;
+      const dir = Number(btn.dataset.stepDir) || 1;
+      snapshotRadarBeforeEdit();
+      sim.step_archetype_option(cat, dir);
+      refreshSnapshot(true);
+      syncLabInputsFromBlueprint(latestSnap.blueprint);
+    });
+  });
+
+  btnProTubesToggle.addEventListener('click', () => {
+    uiState.proDrawerOpen = !uiState.proDrawerOpen;
+    btnProTubesToggle.classList.toggle('active', uiState.proDrawerOpen);
+    updateSubBarVisibility();
+  });
+
+  function updateSubBarVisibility() {
+    const t = uiState.tool;
+    subSculpt.hidden = t !== 'sculpt';
+    subWheel.hidden = t !== 'wheel';
+    subEngine.hidden = t !== 'engine';
+    subGear.hidden = t !== 'gear';
+    const isProTool = ['move', 'extrude', 'track', 'cab'].includes(t);
+    subProTubes.hidden = !(uiState.proDrawerOpen || isProTool);
+    uiState.showRawNodes = isProTool || uiState.proDrawerOpen;
+  }
+
+  function selectTool(tool) {
+    uiState.tool = tool;
+    uiState.pendingWheelId = null;
+    uiState.previewExtrude = null;
+    uiState.hoverGhost = null;
+
+    // Auto-select first wheel or engine when switching to Wheel / Engine tools so sliders work immediately!
+    if (tool === 'wheel') {
+      const gw = latestSnap.blueprint.grid_spec?.wheels?.[0];
+      const bw = latestSnap.blueprint.wheels?.[0];
+      if (gw && uiState.selectedGridWheelId == null) {
+        uiState.selectedGridWheelId = gw.id;
+        uiState.wheelRadius = gw.radius_m;
+        uiState.wheelWidth = gw.width_m;
+      } else if (bw && uiState.selectedWheelMountId == null) {
+        uiState.selectedWheelMountId = bw.id;
+        uiState.wheelRadius = bw.custom_radius_m ?? (bw.size === 'small' ? 0.28 : (bw.size === 'monster' ? 0.70 : 0.42));
+        uiState.wheelWidth = bw.custom_width_m ?? (bw.size === 'small' ? 0.22 : (bw.size === 'monster' ? 0.54 : 0.32));
+      }
+      rngWheelRadius.value = String(uiState.wheelRadius);
+      rngWheelWidth.value = String(uiState.wheelWidth);
+      lblWheelR.textContent = uiState.wheelRadius.toFixed(2) + 'm';
+      lblWheelW.textContent = uiState.wheelWidth.toFixed(2) + 'm';
+    } else if (tool === 'engine') {
+      const ge = latestSnap.blueprint.grid_spec?.engines?.[0];
+      const bm = latestSnap.blueprint.mounts?.find((m) => m.kind === 'motor');
+      if (ge) {
+        uiState.selectedGridEngineId = ge.id;
+        uiState.engSize = [...ge.size_cells];
+        rngEngW.value = String(ge.size_cells[0]);
+        rngEngH.value = String(ge.size_cells[1]);
+        rngEngL.value = String(ge.size_cells[2]);
+        updateEngineSpecLabel();
+      }
+      if (bm) uiState.selectedMotorMountId = bm.id;
+    }
+
+    document.querySelectorAll('.tool-row .tool-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.tool === tool);
+    });
+    document.querySelectorAll('#subProTubes [data-tool]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.tool === tool);
+    });
+    updateSubBarVisibility();
+    toolHint.textContent = TOOL_HINTS[tool] || '';
+  }
+
+  document.querySelectorAll('[data-tool]').forEach((btn) => {
+    btn.addEventListener('click', () => selectTool(btn.dataset.tool));
+  });
+
   const keys = new Set();
   window.addEventListener('keydown', (e) => {
     if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
@@ -175,6 +450,8 @@ async function boot() {
       toggleBuildDrive();
     } else if (k === 'c') {
       cycleCamera();
+    } else if (k === 'l') {
+      toggleNightMode();
     } else if (k === 'q') {
       doQuicksave();
     } else if (k === 'r') {
@@ -189,36 +466,27 @@ async function boot() {
       refreshSnapshot(true);
     } else if ((e.metaKey || e.ctrlKey) && k === 'z') {
       e.preventDefault();
+      snapshotRadarBeforeEdit();
       if (sim.undo()) refreshSnapshot(true);
     } else if (uiState.mode === 'build') {
       const toolMap = {
-        '1': 'move', '2': 'extrude', '3': 'wheel', 'f': 'suspension', 't': 'tire',
-        '4': 'track', '5': 'cab', '6': 'motor', '7': 'weight', '8': 'chain',
-        '9': 'steer', '0': 'delete', 'x': 'delete',
+        '1': 'sculpt',
+        '2': 'wheel',
+        '3': 'engine',
+        '4': 'gear',
+        '5': 'strip',
+        'x': 'strip',
+        '0': 'strip',
       };
       if (toolMap[k]) selectTool(toolMap[k]);
     }
   });
   window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 
-  function selectTool(tool) {
-    uiState.tool = tool;
-    uiState.pendingMotorId = null;
-    uiState.pendingWheelId = null;
-    uiState.previewExtrude = null;
-    document.querySelectorAll('.tool-btn').forEach((b) => {
-      b.classList.toggle('active', b.dataset.tool === tool);
-    });
-    toolHint.textContent = TOOL_HINTS[tool] || '';
-  }
-
-  document.querySelectorAll('.tool-btn').forEach((btn) => {
-    btn.addEventListener('click', () => selectTool(btn.dataset.tool));
-  });
-
   function toggleBuildDrive() {
     if (uiState.mode === 'build') {
       uiState.mode = 'drive';
+      uiState.hoverGhost = null;
       document.body.classList.add('mode-drive');
       builderBar.classList.add('hidden');
       btnModeToggle.textContent = 'BACK TO WORKBENCH ⏎';
@@ -256,7 +524,7 @@ async function boot() {
     const labels = {
       orbit: 'CAM: WORKBENCH ORBIT (C)',
       cab: 'CAM: SEALED BIOSTASIS CAB (C)',
-      chase: 'CAM: 3RD-PERSON DEBUG (C)',
+      chase: 'CAM: 3RD-PERSON CHASE (C)',
     };
     btnCamera.textContent = labels[uiState.camMode] || 'CAM (C)';
   }
@@ -292,6 +560,7 @@ async function boot() {
     sim.start_proving_circuit();
     if (uiState.mode === 'build') {
       uiState.mode = 'drive';
+      uiState.hoverGhost = null;
       document.body.classList.add('mode-drive');
       builderBar.classList.add('hidden');
       btnModeToggle.textContent = 'BACK TO WORKBENCH ⏎';
@@ -350,7 +619,7 @@ async function boot() {
     verdictBanner.textContent = msg;
     verdictBanner.classList.toggle('danger', !!isErr);
     clearTimeout(flashTimer);
-    flashTimer = setTimeout(() => updateHudFromSnapshot(latestSnap, true), 2000);
+    flashTimer = setTimeout(() => updateHudFromSnapshot(latestSnap, true), 2200);
   }
 
   btnModeToggle.addEventListener('click', toggleBuildDrive);
@@ -360,6 +629,7 @@ async function boot() {
     refreshSnapshot(true);
   });
   btnUndo.addEventListener('click', () => {
+    snapshotRadarBeforeEdit();
     if (sim.undo()) refreshSnapshot(true);
   });
   btnQuicksave.addEventListener('click', doQuicksave);
@@ -377,7 +647,12 @@ async function boot() {
 
   document.querySelectorAll('[data-preset]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      snapshotRadarBeforeEdit();
       sim.load_preset(btn.dataset.preset);
+      uiState.selectedGridWheelId = null;
+      uiState.selectedWheelMountId = null;
+      uiState.selectedGridEngineId = null;
+      uiState.selectedMotorMountId = null;
       const snap = JSON.parse(sim.state_json());
       chkSymmetry.checked = snap.blueprint.symmetry_x;
       syncLabInputsFromBlueprint(snap.blueprint);
@@ -394,6 +669,7 @@ async function boot() {
     const raw = txtJson.value.trim();
     if (!raw) return;
     try {
+      snapshotRadarBeforeEdit();
       if (raw.includes('"save_version"')) {
         sim.import_quicksave_json(raw);
       } else {
@@ -407,6 +683,7 @@ async function boot() {
     }
   });
 
+  // --- 3D Raycasting & Exact Voxel-Face / Part Picking ---
   function projectWorldToPixel(worldPt) {
     if (!lastProjMatrix) return null;
     const m = lastProjMatrix;
@@ -422,72 +699,6 @@ async function boot() {
       py: (-(cy / cw) * 0.5 + 0.5) * rect.height,
       depth: cz / cw,
     };
-  }
-
-  function deformedNodePosMap(snap) {
-    const map = new Map();
-    if (snap.deformed_nodes) {
-      for (const [id, pos] of snap.deformed_nodes) map.set(id, pos);
-    } else {
-      for (const n of snap.blueprint.nodes) map.set(n.id, n.pos);
-    }
-    return map;
-  }
-
-  function pickNearestNode(px, py, maxDistPx = 28) {
-    const dmap = deformedNodePosMap(latestSnap);
-    let best = null;
-    let bestScore = Infinity;
-    for (const n of latestSnap.blueprint.nodes) {
-      const lp = dmap.get(n.id) || n.pos;
-      const wp = chassisToWorld(latestSnap, lp);
-      const pr = projectWorldToPixel(wp);
-      if (!pr) continue;
-      const d = Math.hypot(pr.px - px, pr.py - py);
-      if (d <= maxDistPx && d + pr.depth * 2 < bestScore) {
-        bestScore = d + pr.depth * 2;
-        best = { node: n, worldPos: wp };
-      }
-    }
-    return best;
-  }
-
-  function pickNearestWheel(px, py, maxDistPx = 38) {
-    let best = null;
-    let bestD = Infinity;
-    const wheelTelem = new Map(latestSnap.wheels.map((wt) => [wt.wheel_id, wt]));
-    for (const w of latestSnap.blueprint.wheels) {
-      const wt = wheelTelem.get(w.id);
-      const wp = wt ? wt.hub_world : chassisToWorld(latestSnap, [0, 0.5, 0]);
-      const pr = projectWorldToPixel(wp);
-      if (!pr) continue;
-      const d = Math.hypot(pr.px - px, pr.py - py);
-      if (d <= maxDistPx && d < bestD) {
-        bestD = d;
-        best = w;
-      }
-    }
-    return best;
-  }
-
-  function pickNearestMotor(px, py, maxDistPx = 34) {
-    let best = null;
-    let bestD = Infinity;
-    const nodeMap = deformedNodePosMap(latestSnap);
-    for (const m of latestSnap.blueprint.mounts) {
-      if (m.kind !== 'motor') continue;
-      const np = nodeMap.get(m.node_id);
-      if (!np) continue;
-      const wp = chassisToWorld(latestSnap, [np[0], np[1] + 0.24, np[2]]);
-      const pr = projectWorldToPixel(wp);
-      if (!pr) continue;
-      const d = Math.hypot(pr.px - px, pr.py - py);
-      if (d <= maxDistPx && d < bestD) {
-        bestD = d;
-        best = m;
-      }
-    }
-    return best;
   }
 
   function screenRay(px, py) {
@@ -527,6 +738,242 @@ async function boot() {
     ];
   }
 
+  function worldDirToChassisLocal(snap, worldDir) {
+    const qConj = [-snap.rot[0], -snap.rot[1], -snap.rot[2], snap.rot[3]];
+    return quatRotate(qConj, worldDir);
+  }
+
+  function intersectRayAABB(orig, dir, minB, maxB) {
+    let tmin = 0.05;
+    let tmax = 45.0;
+    let hitNormal = [0, 1, 0];
+    for (let axis = 0; axis < 3; axis++) {
+      const invD = Math.abs(dir[axis]) > 1e-6 ? 1.0 / dir[axis] : 1e6;
+      let t0 = (minB[axis] - orig[axis]) * invD;
+      let t1 = (maxB[axis] - orig[axis]) * invD;
+      let nSign = -1;
+      if (invD < 0) {
+        const tmp = t0; t0 = t1; t1 = tmp;
+        nSign = 1;
+      }
+      if (t0 > tmin) {
+        tmin = t0;
+        hitNormal = [0, 0, 0];
+        hitNormal[axis] = nSign;
+      }
+      if (t1 < tmax) tmax = t1;
+      if (tmax < tmin) return null;
+    }
+    return {
+      t: tmin,
+      normal: hitNormal,
+      point: [orig[0] + dir[0] * tmin, orig[1] + dir[1] * tmin, orig[2] + dir[2] * tmin],
+    };
+  }
+
+  // Raycast all sculpted 0.50m GridCells + Sealed Biostasis Cab Nucleus (or virtual node cells on legacy presets!)
+  function pickHullCellFace(px, py) {
+    const rayW = screenRay(px, py);
+    const origL = worldToChassisLocal(latestSnap, rayW.origin);
+    const dirL = worldDirToChassisLocal(latestSnap, rayW.dir);
+    const bp = latestSnap.blueprint;
+    const grid = bp.grid_spec;
+
+    const candidateCells = [];
+    const seen = new Set();
+    const pushCell = (c, isCab = false) => {
+      const k = `${c[0]},${c[1]},${c[2]}`;
+      if (!seen.has(k)) {
+        seen.add(k);
+        candidateCells.push({ cell: c, isCab });
+      }
+    };
+
+    if (grid) {
+      const cc = grid.cab_cell || [0, 0, 0];
+      // Biostasis Cab Nucleus spans 3x2x3 visual footprint; include core + side/top cells for effortless face sprouting!
+      for (const dx of [-1, 0, 1]) {
+        for (const dy of [0, 1]) {
+          for (const dz of [-1, 0, 1]) {
+            if (dx === 0 && dz === 0) pushCell([cc[0], cc[1] + dy, cc[2]], true);
+          }
+        }
+      }
+      for (const c of grid.cells) pushCell(c.pos, c.pos[0] === cc[0] && c.pos[1] === cc[1] && c.pos[2] === cc[2]);
+    } else {
+      for (const n of bp.nodes) {
+        const c = [
+          Math.round(n.pos[0] / 0.5),
+          Math.round((n.pos[1] - 0.75) / 0.5),
+          Math.round(n.pos[2] / 0.5),
+        ];
+        pushCell(c, false);
+      }
+    }
+
+    let best = null;
+    // Also check full Biostasis Cab exterior bounding box so clicking any side of the blue Cab pod sprouts cleanly!
+    const cabC = latestSnap.cab_center_local;
+    const cabHit = intersectRayAABB(
+      origL,
+      dirL,
+      [cabC[0] - 0.62, cabC[1] - 0.56, cabC[2] - 0.66],
+      [cabC[0] + 0.62, cabC[1] + 0.56, cabC[2] + 0.66]
+    );
+    if (cabHit) {
+      const surfCell = [
+        Math.round((cabHit.point[0] + cabHit.normal[0] * 0.24) / 0.5),
+        Math.round((cabHit.point[1] + cabHit.normal[1] * 0.24 - 0.75) / 0.5),
+        Math.round((cabHit.point[2] + cabHit.normal[2] * 0.24) / 0.5),
+      ];
+      best = {
+        t: cabHit.t,
+        hitCell: grid?.cab_cell || [0, 0, 0],
+        adjacentCell: surfCell,
+        normal: cabHit.normal,
+        pointLocal: cabHit.point,
+        isCab: true,
+      };
+    }
+
+    for (const item of candidateCells) {
+      const [gx, gy, gz] = item.cell;
+      const cx = gx * 0.5, cy = 0.75 + gy * 0.5, cz = gz * 0.5;
+      const hit = intersectRayAABB(
+        origL,
+        dirL,
+        [cx - 0.25, cy - 0.25, cz - 0.25],
+        [cx + 0.25, cy + 0.25, cz + 0.25]
+      );
+      if (hit && (!best || hit.t < best.t)) {
+        best = {
+          t: hit.t,
+          hitCell: item.cell,
+          adjacentCell: [gx + hit.normal[0], gy + hit.normal[1], gz + hit.normal[2]],
+          normal: hit.normal,
+          pointLocal: hit.point,
+          isCab: item.isCab,
+        };
+      }
+    }
+    return best;
+  }
+
+  function deformedNodePosMap(snap) {
+    const map = new Map();
+    if (snap.deformed_nodes) {
+      for (const [id, pos] of snap.deformed_nodes) map.set(id, pos);
+    } else {
+      for (const n of snap.blueprint.nodes) map.set(n.id, n.pos);
+    }
+    return map;
+  }
+
+  function pickNearestNode(px, py, maxDistPx = 28) {
+    const dmap = deformedNodePosMap(latestSnap);
+    let best = null;
+    let bestScore = Infinity;
+    for (const n of latestSnap.blueprint.nodes) {
+      const lp = dmap.get(n.id) || n.pos;
+      const wp = chassisToWorld(latestSnap, lp);
+      const pr = projectWorldToPixel(wp);
+      if (!pr) continue;
+      const d = Math.hypot(pr.px - px, pr.py - py);
+      if (d <= maxDistPx && d + pr.depth * 2 < bestScore) {
+        bestScore = d + pr.depth * 2;
+        best = { node: n, worldPos: wp };
+      }
+    }
+    return best;
+  }
+
+  function pickNearestWheel(px, py, maxDistPx = 44) {
+    let best = null;
+    let bestD = Infinity;
+    const wheelTelem = new Map(latestSnap.wheels.map((wt) => [wt.wheel_id, wt]));
+    for (const w of latestSnap.blueprint.wheels) {
+      const wt = wheelTelem.get(w.id);
+      const wp = wt ? wt.hub_world : chassisToWorld(latestSnap, [0, 0.5, 0]);
+      const pr = projectWorldToPixel(wp);
+      if (!pr) continue;
+      const d = Math.hypot(pr.px - px, pr.py - py);
+      if (d <= maxDistPx && d < bestD) {
+        bestD = d;
+        best = w;
+      }
+    }
+    return best;
+  }
+
+  function findGridWheelMatchingMount(wheelMount) {
+    const gwList = latestSnap.blueprint.grid_spec?.wheels;
+    if (!gwList || !wheelMount) return null;
+    const np = latestSnap.blueprint.nodes.find((n) => n.id === wheelMount.node_id)?.pos;
+    if (!np) return gwList[0] || null;
+    const hx = np[0] + (wheelMount.hub_lateral_offset_m || 0);
+    let best = null;
+    let bestDist = Infinity;
+    for (const gw of gwList) {
+      const d = Math.hypot(gw.pos[0] - hx, gw.pos[1] - np[1], gw.pos[2] - np[2]);
+      if (d < bestDist) {
+        bestDist = d;
+        best = gw;
+      }
+    }
+    return best;
+  }
+
+  function pickNearestMotor(px, py, maxDistPx = 42) {
+    let best = null;
+    let bestD = Infinity;
+    const nodeMap = deformedNodePosMap(latestSnap);
+    for (const m of latestSnap.blueprint.mounts) {
+      if (m.kind !== 'motor') continue;
+      const np = nodeMap.get(m.node_id);
+      if (!np) continue;
+      const off = m.offset_override || [0, 0.24, 0];
+      const wp = chassisToWorld(latestSnap, [np[0] + off[0], np[1] + off[1], np[2] + off[2]]);
+      const pr = projectWorldToPixel(wp);
+      if (!pr) continue;
+      const d = Math.hypot(pr.px - px, pr.py - py);
+      if (d <= maxDistPx && d < bestD) {
+        bestD = d;
+        best = m;
+      }
+    }
+    return best;
+  }
+
+  function findGridEngineMatchingMount(motorMount) {
+    const geList = latestSnap.blueprint.grid_spec?.engines;
+    if (!geList || !motorMount) return null;
+    const np = latestSnap.blueprint.nodes.find((n) => n.id === motorMount.node_id)?.pos;
+    if (!np) return geList[0] || null;
+    const c = [Math.round(np[0] / 0.5), Math.round((np[1] - 0.75) / 0.5), Math.round(np[2] / 0.5)];
+    return geList.find((e) => e.cell[0] === c[0] && e.cell[1] === c[1] && e.cell[2] === c[2]) || geList[0] || null;
+  }
+
+  function pickNearestAccessory(px, py, maxDistPx = 32) {
+    const nodeMap = deformedNodePosMap(latestSnap);
+    let best = null;
+    let bestD = Infinity;
+    for (const m of latestSnap.blueprint.mounts) {
+      if (!['floodlight', 'radar_cam', 'winch'].includes(m.kind)) continue;
+      const np = nodeMap.get(m.node_id);
+      if (!np) continue;
+      const off = m.offset_override || [0, 0.14, 0];
+      const lp = [np[0] + off[0], np[1] + off[1], np[2] + off[2]];
+      const pr = projectWorldToPixel(chassisToWorld(latestSnap, lp));
+      if (!pr) continue;
+      const d = Math.hypot(pr.px - px, pr.py - py);
+      if (d <= maxDistPx && d < bestD) {
+        bestD = d;
+        best = { mount: m, localPos: lp };
+      }
+    }
+    return best;
+  }
+
   function dragWorldPoint(px, py, anchorWorld, verticalMode) {
     const ray = screenRay(px, py);
     if (!verticalMode) {
@@ -559,11 +1006,178 @@ async function boot() {
       return;
     }
 
-    const hitNode = pickNearestNode(px, py);
+    const faceHit = pickHullCellFace(px, py);
     const hitWheel = pickNearestWheel(px, py);
     const hitMotor = pickNearestMotor(px, py);
+    const hitAcc = pickNearestAccessory(px, py);
+    const hitNode = uiState.showRawNodes ? pickNearestNode(px, py) : null;
 
+    // 1. SCULPT HULL (Voxel Silhouette -> Live Auto-Solved 3D Spaceframe Truss!)
+    if (uiState.tool === 'sculpt' && faceHit) {
+      snapshotRadarBeforeEdit();
+      if (e.shiftKey) {
+        if (!faceHit.isCab) {
+          sim.remove_grid_cell(faceHit.hitCell[0], faceHit.hitCell[1], faceHit.hitCell[2]);
+          refreshSnapshot(true);
+        } else {
+          flashBanner('Sealed Biostasis Cab Nucleus cannot be deleted — sculpt around it!', true);
+        }
+      } else {
+        const [gx, gy, gz] = faceHit.adjacentCell;
+        sim.add_grid_cell(gx, gy, gz, uiState.sculptShape);
+        refreshSnapshot(true);
+      }
+      return;
+    }
+
+    // 2. RESIZABLE 3D WHEEL (Click existing wheel to drag-resize Radius & Width; click hull side to slap on wheels!)
+    if (uiState.tool === 'wheel') {
+      if (hitWheel) {
+        const gw = findGridWheelMatchingMount(hitWheel);
+        uiState.selectedWheelMountId = hitWheel.id;
+        uiState.selectedGridWheelId = gw ? gw.id : hitWheel.id;
+        const startR = hitWheel.custom_radius_m ?? (hitWheel.size === 'small' ? 0.28 : (hitWheel.size === 'monster' ? 0.70 : 0.42));
+        const startW = hitWheel.custom_width_m ?? (hitWheel.size === 'small' ? 0.22 : (hitWheel.size === 'monster' ? 0.54 : 0.32));
+        uiState.wheelRadius = startR;
+        uiState.wheelWidth = startW;
+        rngWheelRadius.value = String(startR);
+        rngWheelWidth.value = String(startW);
+        lblWheelR.textContent = startR.toFixed(2) + 'm';
+        lblWheelW.textContent = startW.toFixed(2) + 'm';
+
+        snapshotRadarBeforeEdit();
+        sim.begin_drag_snapshot();
+        activeDrag = {
+          kind: 'resize_wheel',
+          targetId: uiState.selectedGridWheelId,
+          startX: e.clientX,
+          startY: e.clientY,
+          startR,
+          startW,
+        };
+        canvas.setPointerCapture(e.pointerId);
+        refreshSnapshot(false);
+        return;
+      }
+      if (faceHit) {
+        snapshotRadarBeforeEdit();
+        const pt = faceHit.pointLocal;
+        const sideSign = Math.abs(faceHit.normal[0]) > 0.5
+          ? faceHit.normal[0]
+          : (pt[0] < -0.05 ? -1 : 1);
+        const wx = Math.abs(pt[0]) < 0.45 ? sideSign * 0.85 : pt[0] + sideSign * (uiState.wheelWidth * 0.45 + 0.15);
+        const wy = Math.max(0.50, Math.round(pt[1] / 0.25) * 0.25);
+        const wz = Math.round(pt[2] / 0.25) * 0.25;
+        const newId = sim.place_or_update_wheel(wx, wy, wz, uiState.wheelRadius, uiState.wheelWidth);
+        uiState.selectedGridWheelId = newId;
+        refreshSnapshot(true);
+        return;
+      }
+    }
+
+    // 3. VOLUMETRIC L*W*H ENGINE (Drop anywhere or drag-scale existing engine!)
+    if (uiState.tool === 'engine') {
+      if (hitMotor) {
+        uiState.selectedMotorMountId = hitMotor.id;
+        const ge = findGridEngineMatchingMount(hitMotor);
+        if (ge) {
+          uiState.selectedGridEngineId = ge.id;
+          uiState.engSize = [...ge.size_cells];
+          rngEngW.value = String(ge.size_cells[0]);
+          rngEngH.value = String(ge.size_cells[1]);
+          rngEngL.value = String(ge.size_cells[2]);
+          updateEngineSpecLabel();
+
+          snapshotRadarBeforeEdit();
+          sim.begin_drag_snapshot();
+          activeDrag = {
+            kind: 'resize_engine',
+            engineId: ge.id,
+            startX: e.clientX,
+            startY: e.clientY,
+            startSize: [...ge.size_cells],
+          };
+          canvas.setPointerCapture(e.pointerId);
+        }
+        refreshSnapshot(false);
+        return;
+      }
+      if (faceHit) {
+        snapshotRadarBeforeEdit();
+        const [gx, gy, gz] = faceHit.adjacentCell;
+        const [w, h, l] = uiState.engSize;
+        const newId = sim.place_or_resize_engine(gx, gy, gz, w, h, l);
+        uiState.selectedGridEngineId = newId;
+        refreshSnapshot(true);
+        flashBanner(`MOUNTED ${lblEngSpec.textContent}!`, false);
+        return;
+      }
+    }
+
+    // 4. HARDPOINT GEAR (Night Floodlights, Starter Winch, Radar/Thermal Camera Pod)
+    if (uiState.tool === 'gear') {
+      if (hitAcc && hitAcc.mount.kind === uiState.gearKind) {
+        snapshotRadarBeforeEdit();
+        const ga = latestSnap.blueprint.grid_spec?.accessories?.find(
+          (a) => Math.hypot(a.pos[0] - hitAcc.localPos[0], a.pos[1] - hitAcc.localPos[1], a.pos[2] - hitAcc.localPos[2]) < 0.28
+        );
+        sim.remove_accessory(ga ? ga.id : hitAcc.mount.id);
+        refreshSnapshot(true);
+        return;
+      }
+      if (faceHit) {
+        snapshotRadarBeforeEdit();
+        const p = [
+          faceHit.pointLocal[0] + faceHit.normal[0] * 0.12,
+          faceHit.pointLocal[1] + faceHit.normal[1] * 0.12,
+          faceHit.pointLocal[2] + faceHit.normal[2] * 0.12,
+        ];
+        sim.toggle_accessory(p[0], p[1], p[2], uiState.gearKind);
+        refreshSnapshot(true);
+        return;
+      }
+    }
+
+    // 5. STRIP / CARVE
+    if (uiState.tool === 'strip') {
+      snapshotRadarBeforeEdit();
+      if (hitAcc) {
+        const ga = latestSnap.blueprint.grid_spec?.accessories?.find(
+          (a) => Math.hypot(a.pos[0] - hitAcc.localPos[0], a.pos[1] - hitAcc.localPos[1], a.pos[2] - hitAcc.localPos[2]) < 0.30
+        );
+        sim.remove_accessory(ga ? ga.id : hitAcc.mount.id);
+        refreshSnapshot(true);
+        return;
+      }
+      if (hitWheel) {
+        const gw = findGridWheelMatchingMount(hitWheel);
+        if (gw) sim.remove_grid_wheel(gw.id);
+        else sim.delete_at_node(hitWheel.node_id);
+        refreshSnapshot(true);
+        return;
+      }
+      if (hitMotor) {
+        const ge = findGridEngineMatchingMount(hitMotor);
+        if (ge) sim.remove_engine(ge.id);
+        else sim.delete_at_node(hitMotor.node_id);
+        refreshSnapshot(true);
+        return;
+      }
+      if (faceHit && !faceHit.isCab) {
+        sim.remove_grid_cell(faceHit.hitCell[0], faceHit.hitCell[1], faceHit.hitCell[2]);
+        refreshSnapshot(true);
+        return;
+      }
+      if (hitNode) {
+        sim.delete_at_node(hitNode.node.id);
+        refreshSnapshot(true);
+        return;
+      }
+    }
+
+    // Optional Pro Manual Tube / Track Tools
     if (uiState.tool === 'move' && hitNode) {
+      snapshotRadarBeforeEdit();
       sim.begin_drag_snapshot();
       activeDrag = {
         kind: 'move',
@@ -585,88 +1199,20 @@ async function boot() {
       uiState.selectedNodeId = hitNode.node.id;
       canvas.setPointerCapture(e.pointerId);
       return;
-    } else if (uiState.tool === 'wheel') {
-      const nid = hitNode ? hitNode.node.id : (hitWheel ? hitWheel.node_id : null);
-      if (nid != null) {
-        sim.place_wheel(nid, 'cycle');
+    } else if (uiState.tool === 'track' && hitWheel) {
+      if (uiState.pendingWheelId == null) {
+        uiState.pendingWheelId = hitWheel.id;
+        flashBanner('Select a 2nd wheel on the SAME side to wrap/unwrap a Tank Track Belt!', false);
+      } else {
+        snapshotRadarBeforeEdit();
+        sim.toggle_track_belt(uiState.pendingWheelId, hitWheel.id);
+        uiState.pendingWheelId = null;
         refreshSnapshot(true);
-        return;
       }
-    } else if (uiState.tool === 'suspension') {
-      const w = hitWheel || (hitNode && latestSnap.blueprint.wheels.find((wh) => wh.node_id === hitNode.node.id));
-      if (w) {
-        sim.cycle_suspension(w.id);
-        refreshSnapshot(true);
-        const updated = latestSnap.blueprint.wheels.find((wh) => wh.id === w.id);
-        flashBanner(`SUSPENSION → ${(updated?.suspension || 'coilover').toUpperCase().replace('_', ' ')}`, false);
-        return;
-      }
-    } else if (uiState.tool === 'tire') {
-      const w = hitWheel || (hitNode && latestSnap.blueprint.wheels.find((wh) => wh.node_id === hitNode.node.id));
-      if (w) {
-        sim.cycle_tire(w.id);
-        refreshSnapshot(true);
-        const updated = latestSnap.blueprint.wheels.find((wh) => wh.id === w.id);
-        flashBanner(`3D TIRE → ${(updated?.tire || 'pneumatic').toUpperCase()}`, false);
-        return;
-      }
-    } else if (uiState.tool === 'track') {
-      const w = hitWheel || (hitNode && latestSnap.blueprint.wheels.find((wh) => wh.node_id === hitNode.node.id));
-      if (w) {
-        if (uiState.pendingWheelId == null) {
-          uiState.pendingWheelId = w.id;
-          flashBanner('Select a 2nd wheel on the SAME side to wrap/unwrap a Track Belt!', false);
-        } else {
-          sim.toggle_track_belt(uiState.pendingWheelId, w.id);
-          uiState.pendingWheelId = null;
-          refreshSnapshot(true);
-        }
-        return;
-      }
+      return;
     } else if (uiState.tool === 'cab' && hitNode) {
+      snapshotRadarBeforeEdit();
       sim.place_mount(hitNode.node.id, 'cab');
-      refreshSnapshot(true);
-      return;
-    } else if (uiState.tool === 'motor' && hitNode) {
-      sim.place_mount(hitNode.node.id, 'motor');
-      refreshSnapshot(true);
-      return;
-    } else if (uiState.tool === 'weight' && hitNode) {
-      sim.place_mount(hitNode.node.id, 'weight');
-      refreshSnapshot(true);
-      return;
-    } else if (uiState.tool === 'chain') {
-      const m = hitMotor || (hitNode && latestSnap.blueprint.mounts.find((mt) => mt.node_id === hitNode.node.id && mt.kind === 'motor'));
-      const w = hitWheel || (hitNode && latestSnap.blueprint.wheels.find((wh) => wh.node_id === hitNode.node.id));
-      if (m && uiState.pendingMotorId == null) {
-        uiState.pendingMotorId = m.id;
-        flashBanner('Motor selected — now click any Wheel/Sprocket to toggle Drive Chain!', false);
-        return;
-      }
-      if (w) {
-        const motorId = uiState.pendingMotorId ?? latestSnap.blueprint.mounts.find((mt) => mt.kind === 'motor')?.id;
-        if (motorId != null) {
-          sim.toggle_chain(motorId, w.id);
-          uiState.pendingMotorId = null;
-          refreshSnapshot(true);
-        } else {
-          flashBanner('Bolt on a Motor first (key 6)!', true);
-        }
-        return;
-      }
-    } else if (uiState.tool === 'steer') {
-      const w = hitWheel || (hitNode && latestSnap.blueprint.wheels.find((wh) => wh.node_id === hitNode.node.id));
-      if (w) {
-        if (latestSnap.blueprint.tracks.some((t) => t.wheel_ids.includes(w.id))) {
-          flashBanner('Track-wrapped hubs cannot knuckle-steer — tracks auto skid-steer!', true);
-        } else {
-          sim.toggle_steer_rod(w.id);
-          refreshSnapshot(true);
-        }
-        return;
-      }
-    } else if (uiState.tool === 'delete' && hitNode) {
-      sim.delete_at_node(hitNode.node.id);
       refreshSnapshot(true);
       return;
     }
@@ -683,7 +1229,37 @@ async function boot() {
     const py = e.clientY - rect.top;
 
     if (activeDrag) {
-      if (activeDrag.kind === 'move') {
+      if (activeDrag.kind === 'resize_wheel') {
+        const dy = activeDrag.startY - e.clientY; // Drag UP = larger radius
+        const dx = e.clientX - activeDrag.startX; // Drag RIGHT = wider tire
+        const nextR = clamp(Math.round((activeDrag.startR + dy * 0.0028) * 50) / 50, 0.20, 0.90);
+        const nextW = clamp(Math.round((activeDrag.startW + dx * 0.0024) * 50) / 50, 0.14, 0.72);
+        if (nextR !== uiState.wheelRadius || nextW !== uiState.wheelWidth) {
+          uiState.wheelRadius = nextR;
+          uiState.wheelWidth = nextW;
+          rngWheelRadius.value = String(nextR);
+          rngWheelWidth.value = String(nextW);
+          lblWheelR.textContent = nextR.toFixed(2) + 'm';
+          lblWheelW.textContent = nextW.toFixed(2) + 'm';
+          sim.resize_wheel_live(activeDrag.targetId, nextR, nextW, false);
+          refreshSnapshot(true);
+        }
+      } else if (activeDrag.kind === 'resize_engine') {
+        const dy = activeDrag.startY - e.clientY;
+        const dx = e.clientX - activeDrag.startX;
+        const nextW = clamp(activeDrag.startSize[0] + Math.round(dx / 45), 1, 4);
+        const nextH = clamp(activeDrag.startSize[1] + (e.shiftKey ? Math.round(dy / 40) : 0), 1, 4);
+        const nextL = clamp(activeDrag.startSize[2] + (!e.shiftKey ? Math.round(dy / 40) : 0), 1, 4);
+        if (nextW !== uiState.engSize[0] || nextH !== uiState.engSize[1] || nextL !== uiState.engSize[2]) {
+          uiState.engSize = [nextW, nextH, nextL];
+          rngEngW.value = String(nextW);
+          rngEngH.value = String(nextH);
+          rngEngL.value = String(nextL);
+          updateEngineSpecLabel();
+          sim.resize_engine_live(activeDrag.engineId, nextW, nextH, nextL, false);
+          refreshSnapshot(true);
+        }
+      } else if (activeDrag.kind === 'move') {
         const wp = dragWorldPoint(px, py, activeDrag.anchorWorld, e.shiftKey);
         const lp = worldToChassisLocal(activeDrag.dragSnap, wp);
         sim.move_node_live(activeDrag.nodeId, lp[0], lp[1], lp[2]);
@@ -719,14 +1295,38 @@ async function boot() {
     }
 
     if (uiState.mode === 'build') {
-      const h = pickNearestNode(px, py);
-      uiState.hoverNodeId = h ? h.node.id : null;
+      if (uiState.showRawNodes) {
+        const h = pickNearestNode(px, py);
+        uiState.hoverNodeId = h ? h.node.id : null;
+      }
+      if (uiState.tool === 'sculpt' || uiState.tool === 'strip') {
+        const fh = pickHullCellFace(px, py);
+        if (fh) {
+          const carve = uiState.tool === 'strip' || e.shiftKey;
+          uiState.hoverGhost = {
+            kind: 'cell',
+            cell: carve ? fh.hitCell : fh.adjacentCell,
+            carve,
+          };
+        } else {
+          uiState.hoverGhost = null;
+        }
+      } else if (uiState.tool === 'engine') {
+        const fh = pickHullCellFace(px, py);
+        uiState.hoverGhost = fh ? { kind: 'cell', cell: fh.adjacentCell, carve: false } : null;
+      } else if (uiState.tool === 'gear' || uiState.tool === 'wheel') {
+        const fh = pickHullCellFace(px, py);
+        uiState.hoverGhost = fh ? { kind: 'point', pos: fh.pointLocal } : null;
+      } else {
+        uiState.hoverGhost = null;
+      }
     }
   });
 
   window.addEventListener('pointerup', () => {
     if (activeDrag) {
       if (activeDrag.kind === 'extrude') {
+        snapshotRadarBeforeEdit();
         if (activeDrag.snapToNodeId != null) {
           sim.connect_nodes(activeDrag.fromNodeId, activeDrag.snapToNodeId);
         } else {
@@ -757,12 +1357,14 @@ async function boot() {
     cam.dist = clamp(cam.dist + e.deltaY * 0.005, 2.5, 16.0);
   }, { passive: false });
 
+  // Pokémon 6-Axis Compromise Radar with Ghost Previous-Polygon Comparison!
   function drawRadarHex(radar) {
     const w = radarCanvas.width, h = radarCanvas.height;
     radarCtx.clearRect(0, 0, w, h);
-    const cx = w * 0.5, cy = h * 0.52, R = 62;
+    const cx = w * 0.5, cy = h * 0.52, R = 60;
     const labels = ['PUNCH', 'CLIMB', 'NIMBLE', 'PLANTED', 'CLEAR', 'HEFT'];
-    const vals = [radar.punch, radar.climb, radar.nimble, radar.planted, radar.clearance, radar.heft];
+    const vals = extractRadarArray(radar);
+    prevRadarVals = vals;
 
     for (const ring of [0.33, 0.66, 1.0]) {
       radarCtx.strokeStyle = ring === 1.0 ? '#4b5563' : '#262b38';
@@ -778,6 +1380,25 @@ async function boot() {
       radarCtx.stroke();
     }
 
+    // Draw dashed cyan GHOST polygon from before the last stepper/build edit so trade-off pulls pop visually!
+    if (ghostRadarVals) {
+      radarCtx.save();
+      radarCtx.setLineDash([4, 3]);
+      radarCtx.strokeStyle = 'rgba(34, 211, 238, 0.78)';
+      radarCtx.lineWidth = 1.6;
+      radarCtx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2 - Math.PI * 0.5;
+        const v = clamp(ghostRadarVals[i], 0.06, 1.0);
+        const x = cx + Math.cos(a) * R * v;
+        const y = cy + Math.sin(a) * R * v;
+        if (i === 0) radarCtx.moveTo(x, y); else radarCtx.lineTo(x, y);
+      }
+      radarCtx.closePath();
+      radarCtx.stroke();
+      radarCtx.restore();
+    }
+
     radarCtx.font = 'bold 10px monospace';
     radarCtx.textAlign = 'center';
     for (let i = 0; i < 6; i++) {
@@ -787,8 +1408,16 @@ async function boot() {
       radarCtx.moveTo(cx, cy);
       radarCtx.lineTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R);
       radarCtx.stroke();
-      radarCtx.fillStyle = vals[i] < 0.28 ? '#f87171' : '#d1d5db';
-      radarCtx.fillText(labels[i], cx + Math.cos(a) * (R + 21), cy + Math.sin(a) * (R + 14) + 3);
+
+      const delta = ghostRadarVals ? (vals[i] - ghostRadarVals[i]) : 0;
+      let tag = labels[i];
+      if (Math.abs(delta) >= 0.025) {
+        tag += delta > 0 ? ' ▲' : ' ▼';
+        radarCtx.fillStyle = delta > 0 ? '#4ade80' : '#fb923c';
+      } else {
+        radarCtx.fillStyle = vals[i] < 0.28 ? '#f87171' : '#d1d5db';
+      }
+      radarCtx.fillText(tag, cx + Math.cos(a) * (R + 25), cy + Math.sin(a) * (R + 14) + 3);
     }
 
     const risky = radar.planted < 0.35 || (radar.structural_rigidity || 1) < 0.42;
@@ -806,6 +1435,45 @@ async function boot() {
     radarCtx.closePath();
     radarCtx.fill();
     radarCtx.stroke();
+  }
+
+  function inferArchetypeLabels(snap) {
+    const bp = snap.blueprint;
+    const g = bp.grid_spec;
+    if (g) {
+      const swatch = SWATCH_PALETTE[(g.paint_swatch || 0) % SWATCH_PALETTE.length];
+      return {
+        drive: DRIVETRAIN_LABELS[g.drivetrain] || 'ALL-WHEEL (AWD)',
+        susp: SUSP_LABELS[g.suspension] || 'STREET COIL',
+        tire: TIRE_LABELS[g.tire] || 'BALLOON GRIP',
+        plate: PLATING_LABELS[g.plating] || 'BARE SKELETON',
+        swatchName: swatch.name,
+        isPlated: g.plating !== 'bare_skeleton',
+      };
+    }
+    // Infer for hand-built reference fleet & tracked contraptions
+    const totalW = Math.max(1, bp.wheels.length);
+    const drivenW = bp.summary ? snap.summary.driven_wheel_count : bp.chains.length;
+    let drive = 'ALL-WHEEL (AWD)';
+    if (bp.tracks?.length >= 2) {
+      drive = 'DUAL TRACK SKID';
+    } else if (drivenW >= totalW) {
+      drive = bp.tuning?.diff === 'locked' ? 'LOCKED CRAWLER' : 'ALL-WHEEL (AWD)';
+    } else {
+      drive = snap.summary.static_front_load_pct > 54 && bp.tuning?.diff === 'open'
+        ? 'FRONT PULL (FWD)'
+        : 'REAR PUSH (RWD)';
+    }
+    const w0 = bp.wheels[0];
+    const armorMounts = bp.mounts.filter((m) => m.kind === 'armor').length;
+    return {
+      drive,
+      susp: SUSP_LABELS[w0?.suspension] || 'STREET COIL',
+      tire: TIRE_LABELS[w0?.tire] || 'BALLOON GRIP',
+      plate: armorMounts > 8 ? 'HEAVY ARMOR' : (armorMounts > 0 ? 'SCRAP SHEET SKIN' : 'BARE SKELETON'),
+      swatchName: 'RAW STEEL',
+      isPlated: armorMounts > 0,
+    };
   }
 
   function renderCockpitSlotButtons(snap) {
@@ -845,6 +1513,9 @@ async function boot() {
     } else if (snap.rolled_over) {
       lblBioStatus.textContent = 'POD INVERTED — PRESS R TO QUICKLOAD!';
       lblBioStatus.className = 'bio-crit';
+    } else if ((s.power_efficiency ?? 1) < 0.98) {
+      lblBioStatus.textContent = `ALTERNATOR BROWNOUT (${Math.round((s.power_efficiency || 1) * 100)}%)`;
+      lblBioStatus.className = 'bio-warn';
     } else if (snap.permanently_bent || stressPct > 75 || snap.impact_g > 2.4) {
       lblBioStatus.textContent = snap.permanently_bent ? 'FRAME BENT (PLASTIC YIELD!)' : `HIGH BEAM STRESS ${stressPct}%`;
       lblBioStatus.className = 'bio-warn';
@@ -871,25 +1542,55 @@ async function boot() {
     }
 
     if (uiState.camMode === 'cab') {
-      const vig = snap.rolled_over ? 0.55 : clamp((Math.abs(snap.roll_deg) - 24) / 50, 0, 0.5);
-      comfortVignette.style.opacity = vig.toFixed(2);
+      const armorVig = clamp((100 - (s.visibility_pct ?? 100)) / 95, 0, 0.52);
+      const rollVig = snap.rolled_over ? 0.55 : clamp((Math.abs(snap.roll_deg) - 24) / 50, 0, 0.5);
+      comfortVignette.style.opacity = Math.max(armorVig, rollVig).toFixed(2);
     } else {
       comfortVignette.style.opacity = '0';
     }
 
     if (updateStructuralDom) {
       verdictBanner.textContent = `${snap.blueprint.name.toUpperCase()} — ${s.radar.verdict}`;
-      verdictBanner.classList.toggle('danger', s.radar.warnings.length > 0 && (s.static_tip_angle_deg < 26 || (s.radar.structural_rigidity || 1) < 0.45));
+      verdictBanner.classList.toggle(
+        'danger',
+        s.radar.warnings.length > 0 && (s.static_tip_angle_deg < 26 || (s.radar.structural_rigidity || 1) < 0.45 || (s.power_efficiency ?? 1) < 0.95)
+      );
       btnUndo.disabled = !snap.can_undo;
       drawRadarHex(s.radar);
+
+      const arch = inferArchetypeLabels(snap);
+      valStepDrive.textContent = arch.drive;
+      valStepSusp.textContent = arch.susp;
+      valStepTire.textContent = arch.tire;
+      valStepPlate.textContent = arch.plate;
+      valStepPaint.textContent = arch.swatchName;
+      rowStepPaint.style.opacity = arch.isPlated ? '1' : '0.45';
+
+      // Alternator kW Power Budget Bar
+      const usedKw = s.used_kw ?? 6.0;
+      const genKw = s.generated_kw ?? 28.0;
+      const kwRatio = genKw > 0.1 ? (usedKw / genKw) : 1.5;
+      const overload = usedKw > genKw + 0.1;
+      lblPowerKw.textContent = overload
+        ? `${usedKw.toFixed(1)} / ${genKw.toFixed(0)} kW (BROWNOUT!)`
+        : `${usedKw.toFixed(1)} / ${genKw.toFixed(0)} kW`;
+      barPowerFill.style.width = `${Math.min(100, Math.round(kwRatio * 100))}%`;
+      barPowerFill.className = 'meter-fill ' + (overload ? 'crit' : (kwRatio > 0.82 ? 'warn' : 'ok'));
+
+      // Biostasis Cockpit Sightline Meter
+      const vis = Math.round(s.visibility_pct ?? 100);
+      const hasCam = snap.blueprint.mounts.some((m) => m.kind === 'radar_cam');
+      lblVisPct.textContent = `${vis}%${hasCam ? ' (+RADAR)' : (vis >= 95 ? ' SKELETAL' : ' SHUTTERED')}`;
+      barVisFill.style.width = `${vis}%`;
+      barVisFill.className = 'meter-fill ' + (vis < 60 ? 'warn' : 'cyan');
 
       statsReadout.innerHTML = [
         `<span>Mass: <b>${Math.round(s.gross_mass)} kg</b></span>`,
         `<span>Tip Angle: <b>${Math.round(s.static_tip_angle_deg)}°</b></span>`,
-        `<span>Peak Stress: <b>${stressPct}%</b></span>`,
         `<span>Rigidity: <b>${Math.round((s.radar.structural_rigidity || 0.5) * 100)}%</b></span>`,
         `<span>Clearance: <b>${s.clearance_m.toFixed(2)} m</b></span>`,
         `<span>Axle Split: <b>${Math.round(s.static_front_load_pct)}/${Math.round(s.static_rear_load_pct)}%</b></span>`,
+        `<span>Floodlights: <b>${s.floodlight_count ?? 0}</b></span>`,
       ].join('');
 
       warningList.innerHTML = s.radar.warnings.map((w) => `<li>${w}</li>`).join('');
@@ -947,6 +1648,8 @@ async function boot() {
 
   // --- USB-C / HTML5 Standard Gamepad Controller + Dual-Rumble Haptics ---
   const PRESET_ORDER = [
+    'skeletal_runner',
+    'cab_nucleus',
     'compact_hatch',
     'muscle_coupe',
     'pickup_4x4',
@@ -959,10 +1662,7 @@ async function boot() {
     'doom_dozer',
     'sidecar_weirdo',
   ];
-  const TOOL_ORDER = [
-    'move', 'extrude', 'wheel', 'suspension', 'tire', 'track',
-    'cab', 'motor', 'weight', 'chain', 'steer', 'delete',
-  ];
+  const TOOL_ORDER = ['sculpt', 'wheel', 'engine', 'gear', 'strip'];
   let currentPresetIdx = 0;
   const padLatches = {};
   let activePadIndex = null;
@@ -1055,46 +1755,46 @@ async function boot() {
     const btnPressed = (i) => !!(b[i] && (b[i].pressed || b[i].value > 0.55));
     const btnVal = (i) => (b[i] ? b[i].value : 0);
 
-    // Edge-triggered global actions (work in both Build & Drive!)
     latchButton('start', btnPressed(9), () => toggleBuildDrive());
     latchButton('back', btnPressed(8), () => returnToBay());
     latchButton('camY', btnPressed(3), () => cycleCamera());
     latchButton('saveX', btnPressed(2), () => doQuicksave());
     latchButton('loadB', btnPressed(1), () => doQuickload());
+    latchButton('l3', btnPressed(10), () => toggleNightMode());
     latchButton('r3', btnPressed(11), () => {
       cam.cabLookYaw = 0;
       cam.cabLookPitch = -0.05;
-      cam.yaw = 0.62;
-      cam.pitch = 0.34;
+      cam.yaw = 0.64;
+      cam.pitch = 0.36;
     });
 
-    // LB / RB preset cycling in Build mode
     if (uiState.mode === 'build') {
       latchButton('lb', btnPressed(4), () => {
+        snapshotRadarBeforeEdit();
         currentPresetIdx = (currentPresetIdx - 1 + PRESET_ORDER.length) % PRESET_ORDER.length;
         sim.load_preset(PRESET_ORDER[currentPresetIdx]);
         syncLabInputsFromBlueprint(JSON.parse(sim.state_json()).blueprint);
         refreshSnapshot(true);
       });
       latchButton('rb', btnPressed(5), () => {
+        snapshotRadarBeforeEdit();
         currentPresetIdx = (currentPresetIdx + 1) % PRESET_ORDER.length;
         sim.load_preset(PRESET_ORDER[currentPresetIdx]);
         syncLabInputsFromBlueprint(JSON.parse(sim.state_json()).blueprint);
         refreshSnapshot(true);
       });
       latchButton('dleft', btnPressed(14), () => {
-        const idx = (TOOL_ORDER.indexOf(uiState.tool) - 1 + TOOL_ORDER.length) % TOOL_ORDER.length;
-        selectTool(TOOL_ORDER[idx]);
+        const cur = Math.max(0, TOOL_ORDER.indexOf(uiState.tool));
+        selectTool(TOOL_ORDER[(cur - 1 + TOOL_ORDER.length) % TOOL_ORDER.length]);
       });
       latchButton('dright', btnPressed(15), () => {
-        const idx = (TOOL_ORDER.indexOf(uiState.tool) + 1) % TOOL_ORDER.length;
-        selectTool(TOOL_ORDER[idx]);
+        const cur = Math.max(0, TOOL_ORDER.indexOf(uiState.tool));
+        selectTool(TOOL_ORDER[(cur + 1) % TOOL_ORDER.length]);
       });
       if (btnPressed(12)) cam.dist = clamp(cam.dist - 5.5 * dtSec, 2.5, 16.0);
       if (btnPressed(13)) cam.dist = clamp(cam.dist + 5.5 * dtSec, 2.5, 16.0);
     }
 
-    // Right Stick smooth camera look (1st-person Biostasis Cab head-turn OR 3D Orbit!)
     const lookX = applyDeadzoneCurve(ax[2] || 0, 0.12, 1.25);
     const lookY = applyDeadzoneCurve(ax[3] || 0, 0.12, 1.25);
     if (Math.abs(lookX) > 0 || Math.abs(lookY) > 0) {
@@ -1107,7 +1807,6 @@ async function boot() {
       }
     }
 
-    // Analog Driving Inputs: RT (7) = Throttle, LT (6) = Brake/Reverse, L-Stick X (0) = Steer, A (0)/RB (5) = Drift
     const stickSteer = applyDeadzoneCurve(ax[0] || 0, 0.10, 1.35);
     const dpadSteer = (uiState.mode === 'drive')
       ? ((btnPressed(15) ? 1 : 0) - (btnPressed(14) ? 1 : 0))
@@ -1126,7 +1825,6 @@ async function boot() {
       || Math.abs(lookX) > 0.04 || Math.abs(lookY) > 0.04 || handbrake;
     updateGamepadBadge(gp, anyActivity);
 
-    // Physical USB-C Dual-Rumble Feedback during Drive!
     const nowMs = performance.now();
     if (latestSnap.broken_struts > prevBrokenCount) {
       pulseGamepadRumble(gp, 1.0, 1.0, 260);
@@ -1260,7 +1958,11 @@ async function boot() {
     const gl = renderer.gl;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.enable(gl.DEPTH_TEST);
-    gl.clearColor(0.11, 0.13, 0.18, 1.0);
+    if (uiState.nightMode) {
+      gl.clearColor(0.012, 0.015, 0.026, 1.0);
+    } else {
+      gl.clearColor(0.11, 0.13, 0.18, 1.0);
+    }
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
     uiState.insideCab = uiState.camMode === 'cab';
@@ -1313,7 +2015,11 @@ async function boot() {
     const glLayer = session.renderState.baseLayer;
     gl.bindFramebuffer(gl.FRAMEBUFFER, glLayer.framebuffer);
     gl.enable(gl.DEPTH_TEST);
-    gl.clearColor(0.11, 0.13, 0.18, 1.0);
+    if (uiState.nightMode) {
+      gl.clearColor(0.012, 0.015, 0.026, 1.0);
+    } else {
+      gl.clearColor(0.11, 0.13, 0.18, 1.0);
+    }
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
     const seatWorld = chassisToWorld(latestSnap, latestSnap.cab_eye_local);

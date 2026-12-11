@@ -1,0 +1,312 @@
+{
+  "schema_version": 2,
+  "name": "Biostasis Cab Nucleus",
+  "symmetry_x": true,
+  "nodes": [
+    {
+      "id": 1,
+      "pos": [
+        0.0,
+        0.75,
+        0.0
+      ]
+    },
+    {
+      "id": 2,
+      "pos": [
+        0.0,
+        0.75,
+        -0.5
+      ]
+    },
+    {
+      "id": 3,
+      "pos": [
+        0.0,
+        0.75,
+        0.5
+      ]
+    },
+    {
+      "id": 4,
+      "pos": [
+        0.0,
+        1.25,
+        0.0
+      ]
+    }
+  ],
+  "struts": [
+    {
+      "id": 13,
+      "a": 1,
+      "b": 2
+    },
+    {
+      "id": 14,
+      "a": 1,
+      "b": 3
+    },
+    {
+      "id": 15,
+      "a": 1,
+      "b": 4
+    },
+    {
+      "id": 16,
+      "a": 2,
+      "b": 4
+    },
+    {
+      "id": 17,
+      "a": 3,
+      "b": 4
+    }
+  ],
+  "mounts": [
+    {
+      "id": 5,
+      "node_id": 1,
+      "kind": "cab"
+    },
+    {
+      "id": 6,
+      "node_id": 2,
+      "kind": "motor",
+      "dims_override": [
+        0.46,
+        0.44,
+        0.92
+      ],
+      "mass_override_kg": 170.05476,
+      "offset_override": [
+        0.0,
+        0.2,
+        0.0
+      ],
+      "power_scale": 1.0212529,
+      "alternator_kw": 28.0
+    },
+    {
+      "id": 11,
+      "node_id": 2,
+      "kind": "winch",
+      "offset_override": [
+        0.0,
+        0.0,
+        -0.5
+      ]
+    },
+    {
+      "id": 12,
+      "node_id": 4,
+      "kind": "floodlight",
+      "offset_override": [
+        0.0,
+        0.6,
+        -0.5
+      ]
+    }
+  ],
+  "wheels": [
+    {
+      "id": 7,
+      "node_id": 2,
+      "size": "standard",
+      "tire": "pneumatic",
+      "suspension": "coilover",
+      "custom_radius_m": 0.38,
+      "custom_width_m": 0.28,
+      "hub_lateral_offset_m": -0.8
+    },
+    {
+      "id": 8,
+      "node_id": 2,
+      "size": "standard",
+      "tire": "pneumatic",
+      "suspension": "coilover",
+      "custom_radius_m": 0.38,
+      "custom_width_m": 0.28,
+      "hub_lateral_offset_m": 0.8
+    },
+    {
+      "id": 9,
+      "node_id": 3,
+      "size": "standard",
+      "tire": "pneumatic",
+      "suspension": "coilover",
+      "custom_radius_m": 0.38,
+      "custom_width_m": 0.28,
+      "hub_lateral_offset_m": -0.8
+    },
+    {
+      "id": 10,
+      "node_id": 3,
+      "size": "standard",
+      "tire": "pneumatic",
+      "suspension": "coilover",
+      "custom_radius_m": 0.38,
+      "custom_width_m": 0.28,
+      "hub_lateral_offset_m": 0.8
+    }
+  ],
+  "chains": [
+    {
+      "motor_id": 6,
+      "wheel_id": 9,
+      "reversed": false
+    },
+    {
+      "motor_id": 6,
+      "wheel_id": 10,
+      "reversed": false
+    }
+  ],
+  "steer_rods": [
+    {
+      "wheel_id": 7,
+      "inverted": false
+    },
+    {
+      "wheel_id": 8,
+      "inverted": false
+    }
+  ],
+  "tracks": [],
+  "cockpit": {
+    "slots": [
+      "biostasis_pod",
+      "radar_hex",
+      "workbench",
+      "panic_box",
+      "empty"
+    ]
+  },
+  "tuning": {
+    "diff": "limited_slip",
+    "spring_scale": 1.0,
+    "damping_scale": 1.0,
+    "grip_scale": 1.08,
+    "frame_flex": true,
+    "allow_fracture": true,
+    "weld_toughness": 1.0
+  },
+  "grid_spec": {
+    "name": "Biostasis Cab Nucleus",
+    "symmetry_x": true,
+    "cab_cell": [
+      0,
+      0,
+      0
+    ],
+    "cells": [
+      {
+        "pos": [
+          0,
+          0,
+          -1
+        ],
+        "shape": "wedge_front"
+      },
+      {
+        "pos": [
+          0,
+          0,
+          0
+        ],
+        "shape": "block"
+      },
+      {
+        "pos": [
+          0,
+          0,
+          1
+        ],
+        "shape": "block"
+      }
+    ],
+    "engines": [
+      {
+        "id": 1,
+        "cell": [
+          0,
+          0,
+          -1
+        ],
+        "size_cells": [
+          1,
+          1,
+          2
+        ]
+      }
+    ],
+    "wheels": [
+      {
+        "id": 10,
+        "pos": [
+          -0.8,
+          0.75,
+          -0.75
+        ],
+        "radius_m": 0.38,
+        "width_m": 0.28
+      },
+      {
+        "id": 11,
+        "pos": [
+          0.8,
+          0.75,
+          -0.75
+        ],
+        "radius_m": 0.38,
+        "width_m": 0.28
+      },
+      {
+        "id": 12,
+        "pos": [
+          -0.8,
+          0.75,
+          0.75
+        ],
+        "radius_m": 0.38,
+        "width_m": 0.28
+      },
+      {
+        "id": 13,
+        "pos": [
+          0.8,
+          0.75,
+          0.75
+        ],
+        "radius_m": 0.38,
+        "width_m": 0.28
+      }
+    ],
+    "accessories": [
+      {
+        "id": 20,
+        "pos": [
+          0.0,
+          0.75,
+          -1.0
+        ],
+        "kind": "winch"
+      },
+      {
+        "id": 21,
+        "pos": [
+          0.0,
+          1.85,
+          -0.5
+        ],
+        "kind": "floodlight"
+      }
+    ],
+    "drivetrain": "rwd",
+    "suspension": "coilover",
+    "tire": "pneumatic",
+    "plating": "bare_skeleton",
+    "paint_swatch": 1,
+    "clearance_cells": []
+  }
+}

@@ -1,4 +1,4 @@
-use crate::blueprint::{DiffKind, SuspensionKind, TireKind, WheelSize};
+use crate::blueprint::{DiffKind, SuspensionKind, TireKind, WheelMount};
 use crate::math::Vec3;
 use crate::terrain::{SurfaceId, TerrainSample};
 use crate::world_props::RapierWorld;
@@ -175,23 +175,21 @@ where
 /// Returns `(normal_force_n, tire_radial_squish_m)`.
 #[allow(clippy::too_many_arguments)]
 pub fn evaluate_suspension_and_tire_vertical(
-    size: WheelSize,
-    tire: TireKind,
-    suspension: SuspensionKind,
+    wm: &WheelMount,
     total_comp_m: f32,
     comp_vel_mps: f32,
     spring_scale: f32,
     damping_scale: f32,
     max_force_cap: f32,
 ) -> (f32, f32) {
-    let rest = size.rest_travel_m();
-    let k_susp = size.spring_k() * spring_scale.clamp(0.35, 2.5)
-        * match suspension {
+    let rest = wm.rest_travel_m();
+    let k_susp = wm.spring_k() * spring_scale.clamp(0.35, 2.5)
+        * match wm.suspension {
             SuspensionKind::Coilover => 1.0,
             SuspensionKind::TrailingArm => 0.90, // trailing arm softer wheel rate, progressive ramp
             SuspensionKind::LiveAxle => 1.12,
         };
-    let k_tire = tire.radial_stiffness();
+    let k_tire = wm.tire.radial_stiffness();
     // Two springs in series: K_eff = (K_s * K_t) / (K_s + K_t)
     let k_eff = (k_susp * k_tire) / (k_susp + k_tire);
 
@@ -206,12 +204,9 @@ pub fn evaluate_suspension_and_tire_vertical(
         0.0
     };
 
-    // Asymmetric digressive shock absorber:
-    // - Compression (v >= 0): linear up to knee velocity (1.25 m/s), then 45% high-speed blow-off slope!
-    // - Rebound (v < 0): ~2.3x stiffer rebound damping to prevent pogo-stick oscillation after jumps!
     let v = comp_vel_mps.clamp(-7.5, 7.5);
     let f_damp = if v >= 0.0 {
-        let c_b = size.damper_c_bump() * damping_scale.clamp(0.35, 2.5);
+        let c_b = wm.damper_c_bump() * damping_scale.clamp(0.35, 2.5);
         let knee = 1.25_f32;
         if v <= knee {
             c_b * v
@@ -219,12 +214,12 @@ pub fn evaluate_suspension_and_tire_vertical(
             c_b * (knee + 0.45 * (v - knee))
         }
     } else {
-        let c_r = size.damper_c_rebound() * damping_scale.clamp(0.35, 2.5);
+        let c_r = wm.damper_c_rebound() * damping_scale.clamp(0.35, 2.5);
         c_r * v
     };
 
     let f_normal = (f_spring + f_bump_stop + f_damp).clamp(0.0, max_force_cap);
-    let tire_squish = (f_normal / k_tire).clamp(0.0, size.radius_m() * 0.22);
+    let tire_squish = (f_normal / k_tire).clamp(0.0, wm.radius_m() * 0.22);
     (f_normal, tire_squish)
 }
 
@@ -232,8 +227,7 @@ pub fn evaluate_suspension_and_tire_vertical(
 /// Updates `(relax_ux, relax_uy)` in place and returns `(f_long_n, f_lat_n)`.
 #[allow(clippy::too_many_arguments)]
 pub fn evaluate_dugoff_3d_forces(
-    size: WheelSize,
-    tire: TireKind,
+    wm: &WheelMount,
     surface: SurfaceId,
     normal_n: f32,
     v_rim_mps: f32,
@@ -252,14 +246,29 @@ pub fn evaluate_dugoff_3d_forces(
         return (0.0, 0.0);
     }
 
+    let tire = wm.tire;
+    // Continuous tire width scaling: wider contact patches increase lateral cornering bite & rolling resistance!
+    let width_ratio = (wm.width_m() / 0.32).clamp(0.50, 2.25);
+    let width_grip_factor = if wm.custom_width_m.is_some() {
+        width_ratio.powf(0.14)
+    } else {
+        1.0
+    };
+    let width_rr_factor = if wm.custom_width_m.is_some() {
+        width_ratio.powf(0.28)
+    } else {
+        1.0
+    };
+
     // 1. Tire Load Sensitivity: mu drops slightly when single outer tire is heavily overloaded!
-    let load_ratio = (normal_n / size.nominal_load_n()).clamp(0.25, 3.8);
+    let load_ratio = (normal_n / wm.nominal_load_n()).clamp(0.25, 3.8);
     let load_sens = load_ratio.powf(-0.13).clamp(0.76, 1.16);
     // Extreme camber (>35 deg two-wheeling) reduces flat tread contact efficiency
     let camber_patch_eff = (0.45 * camber_rad).cos().clamp(0.68, 1.0);
 
     let mu_eff = surface.grip_mu()
         * tire.grip_multiplier()
+        * width_grip_factor
         * load_sens
         * camber_patch_eff
         * grip_scale.clamp(0.45, 2.0);
@@ -284,6 +293,7 @@ pub fn evaluate_dugoff_3d_forces(
 
     // 3. Analytical Dugoff Brush Model Combined-Slip Coupling
     let (cx_fac, mut cy_fac) = tire.cornering_stiffness_factor();
+    cy_fac *= width_grip_factor;
     if handbrake_rear_slide {
         cy_fac *= 0.40; // Loose rear drift breakaway on handbrake!
     }
@@ -309,8 +319,8 @@ pub fn evaluate_dugoff_3d_forces(
     let mut fx = fx0 * dugoff_scale;
     let mut fy = fy0 * dugoff_scale;
 
-    // Rolling resistance opposing ground motion
-    let rr = surface.rolling_resistance() * normal_n * match tire {
+    // Rolling resistance opposing ground motion (scales up with wider tire contact patches!)
+    let rr = surface.rolling_resistance() * width_rr_factor * normal_n * match tire {
         TireKind::Pneumatic => 1.0,
         TireKind::Solid => 0.72,
     };

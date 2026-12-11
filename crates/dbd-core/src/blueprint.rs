@@ -10,6 +10,10 @@ pub enum MountKind {
     Cab,
     Motor,
     Weight,
+    Armor,
+    Floodlight,
+    RadarCam,
+    Winch,
 }
 
 impl MountKind {
@@ -18,6 +22,21 @@ impl MountKind {
             MountKind::Cab => 420.0,
             MountKind::Motor => 160.0,
             MountKind::Weight => 200.0,
+            MountKind::Armor => 45.0,
+            MountKind::Floodlight => 12.0,
+            MountKind::RadarCam => 18.0,
+            MountKind::Winch => 36.0,
+        }
+    }
+
+    /// Electrical power draw [kW] from the engine alternator budget (0 for passive mass/armor).
+    pub fn power_draw_kw(self) -> f32 {
+        match self {
+            MountKind::Cab => 6.0, // Biostasis pod life-support & dash CRT baseline draw
+            MountKind::Floodlight => 4.5,
+            MountKind::RadarCam => 8.0,
+            MountKind::Winch => 3.0,
+            _ => 0.0,
         }
     }
 
@@ -27,6 +46,10 @@ impl MountKind {
             MountKind::Cab => Vec3::new(1.25, 1.15, 1.35),
             MountKind::Motor => Vec3::new(0.65, 0.55, 0.75),
             MountKind::Weight => Vec3::new(0.60, 0.40, 0.60),
+            MountKind::Armor => Vec3::new(0.50, 0.50, 0.08),
+            MountKind::Floodlight => Vec3::new(0.26, 0.22, 0.22),
+            MountKind::RadarCam => Vec3::new(0.32, 0.36, 0.32),
+            MountKind::Winch => Vec3::new(0.46, 0.26, 0.30),
         }
     }
 
@@ -36,6 +59,10 @@ impl MountKind {
             MountKind::Cab => Vec3::new(0.0, 0.52, 0.0),
             MountKind::Motor => Vec3::new(0.0, 0.24, 0.0),
             MountKind::Weight => Vec3::new(0.0, 0.20, 0.0),
+            MountKind::Armor => Vec3::ZERO,
+            MountKind::Floodlight => Vec3::new(0.0, 0.14, 0.0),
+            MountKind::RadarCam => Vec3::new(0.0, 0.22, 0.0),
+            MountKind::Winch => Vec3::new(0.0, 0.08, 0.0),
         }
     }
 }
@@ -338,14 +365,67 @@ pub struct FrameStrut {
     pub b: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PartMount {
     pub id: u32,
     pub node_id: u32,
     pub kind: MountKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dims_override: Option<[f32; 3]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mass_override_kg: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offset_override: Option<[f32; 3]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub power_scale: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alternator_kw: Option<f32>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+impl PartMount {
+    pub fn simple(id: u32, node_id: u32, kind: MountKind) -> Self {
+        Self {
+            id,
+            node_id,
+            kind,
+            dims_override: None,
+            mass_override_kg: None,
+            offset_override: None,
+            power_scale: None,
+            alternator_kw: None,
+        }
+    }
+
+    pub fn effective_mass_kg(&self) -> f32 {
+        self.mass_override_kg.unwrap_or_else(|| self.kind.mass_kg())
+    }
+
+    pub fn effective_dims_m(&self) -> Vec3 {
+        self.dims_override
+            .map(Vec3::from_array)
+            .unwrap_or_else(|| self.kind.dimensions_m())
+    }
+
+    pub fn effective_offset(&self) -> Vec3 {
+        self.offset_override
+            .map(Vec3::from_array)
+            .unwrap_or_else(|| self.kind.local_offset())
+    }
+
+    pub fn effective_power_scale(&self) -> f32 {
+        self.power_scale.unwrap_or(1.0)
+    }
+
+    pub fn generated_kw(&self) -> f32 {
+        if self.kind == MountKind::Motor {
+            self.alternator_kw.unwrap_or(28.0)
+        } else {
+            0.0
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WheelMount {
     pub id: u32,
     pub node_id: u32,
@@ -354,6 +434,100 @@ pub struct WheelMount {
     pub tire: TireKind,
     #[serde(default)]
     pub suspension: SuspensionKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_radius_m: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_width_m: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hub_lateral_offset_m: Option<f32>,
+}
+
+impl WheelMount {
+    pub fn preset(
+        id: u32,
+        node_id: u32,
+        size: WheelSize,
+        tire: TireKind,
+        suspension: SuspensionKind,
+    ) -> Self {
+        Self {
+            id,
+            node_id,
+            size,
+            tire,
+            suspension,
+            custom_radius_m: None,
+            custom_width_m: None,
+            hub_lateral_offset_m: None,
+        }
+    }
+
+    pub fn lateral_offset_m(&self) -> f32 {
+        self.hub_lateral_offset_m.unwrap_or(0.0)
+    }
+
+    pub fn radius_m(&self) -> f32 {
+        self.custom_radius_m
+            .unwrap_or_else(|| self.size.radius_m())
+            .clamp(0.20, 0.90)
+    }
+
+    pub fn width_m(&self) -> f32 {
+        self.custom_width_m
+            .unwrap_or_else(|| self.size.width_m())
+            .clamp(0.14, 0.72)
+    }
+
+    pub fn mass_kg(&self) -> f32 {
+        if self.custom_radius_m.is_none() && self.custom_width_m.is_none() {
+            return self.size.mass_kg();
+        }
+        let r = self.radius_m();
+        let w = self.width_m();
+        let ref_vol = 0.42 * 0.42 * 0.32;
+        (30.0 * ((r * r * w) / ref_vol).powf(0.82)).clamp(12.0, 95.0)
+    }
+
+    pub fn rotational_inertia(&self) -> f32 {
+        let r = self.radius_m();
+        0.62 * self.mass_kg() * r * r
+    }
+
+    pub fn rest_travel_m(&self) -> f32 {
+        if self.custom_radius_m.is_none() {
+            return self.size.rest_travel_m();
+        }
+        // Scale raycast suspension stroke smoothly with continuous wheel radius!
+        (0.14 + 0.72 * self.radius_m()).clamp(0.26, 0.78)
+    }
+
+    pub fn spring_k(&self) -> f32 {
+        if self.custom_radius_m.is_none() && self.custom_width_m.is_none() {
+            return self.size.spring_k();
+        }
+        let t = ((self.radius_m() - 0.28) / (0.70 - 0.28)).clamp(0.0, 1.3);
+        26_000.0 + 14_000.0 * t
+    }
+
+    pub fn damper_c_bump(&self) -> f32 {
+        if self.custom_radius_m.is_none() && self.custom_width_m.is_none() {
+            return self.size.damper_c_bump();
+        }
+        let t = ((self.radius_m() - 0.28) / (0.70 - 0.28)).clamp(0.0, 1.3);
+        2_100.0 + 1_300.0 * t
+    }
+
+    pub fn damper_c_rebound(&self) -> f32 {
+        self.damper_c_bump() * 2.3
+    }
+
+    pub fn nominal_load_n(&self) -> f32 {
+        if self.custom_radius_m.is_none() && self.custom_width_m.is_none() {
+            return self.size.nominal_load_n();
+        }
+        let area_ratio = (self.radius_m() * self.width_m()) / (0.42 * 0.32);
+        (3_200.0 * area_ratio.powf(0.75)).clamp(1_800.0, 6_800.0)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -391,6 +565,8 @@ pub struct Blueprint {
     pub cockpit: CockpitLayout,
     #[serde(default)]
     pub tuning: PhysicsTuning,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grid_spec: Option<crate::grid_compiler::GridBlueprint>,
 }
 
 impl Blueprint {
@@ -414,7 +590,7 @@ impl Blueprint {
     pub fn cab_eye_local(&self) -> Vec3 {
         if let Some(cab) = self.cab_mount() {
             if let Some(np) = self.node_pos(cab.node_id) {
-                return np + cab.kind.local_offset() + Vec3::new(0.0, 0.24, -0.10);
+                return np + cab.effective_offset() + Vec3::new(0.0, 0.24, -0.10);
             }
         }
         Vec3::new(0.0, 1.35, -0.10)
@@ -423,7 +599,7 @@ impl Blueprint {
     pub fn cab_center_local(&self) -> Vec3 {
         if let Some(cab) = self.cab_mount() {
             if let Some(np) = self.node_pos(cab.node_id) {
-                return np + cab.kind.local_offset();
+                return np + cab.effective_offset();
             }
         }
         Vec3::new(0.0, 1.10, 0.0)
@@ -572,7 +748,7 @@ impl Blueprint {
                 cab.node_id = node_id;
             } else {
                 let id = self.next_id();
-                self.mounts.push(PartMount { id, node_id, kind });
+                self.mounts.push(PartMount::simple(id, node_id, kind));
             }
             return;
         }
@@ -602,11 +778,7 @@ impl Blueprint {
                     .any(|m| m.node_id == tid && m.kind == MountKind::Cab)
             {
                 let id = self.next_id();
-                self.mounts.push(PartMount {
-                    id,
-                    node_id: tid,
-                    kind,
-                });
+                self.mounts.push(PartMount::simple(id, tid, kind));
             }
         }
     }
@@ -639,6 +811,9 @@ impl Blueprint {
                     size,
                     tire: TireKind::Pneumatic,
                     suspension: SuspensionKind::Coilover,
+                    custom_radius_m: None,
+                    custom_width_m: None,
+                    hub_lateral_offset_m: None,
                 });
             }
         }
@@ -890,10 +1065,25 @@ impl Blueprint {
 
     pub fn mirror_wheel(&self, wheel_id: u32) -> Option<u32> {
         let w = self.wheels.iter().find(|w| w.id == wheel_id)?;
-        let m_node = self.find_mirror_node(w.node_id)?;
+        let np = self.node_pos(w.node_id)?;
+        let hub = Vec3::new(np.x + w.lateral_offset_m(), np.y, np.z);
+        if hub.x.abs() < 0.12 {
+            return None;
+        }
+        let target = Vec3::new(-hub.x, hub.y, hub.z);
         self.wheels
             .iter()
-            .find(|ow| ow.node_id == m_node)
+            .find(|ow| {
+                if ow.id == wheel_id {
+                    return false;
+                }
+                if let Some(onp) = self.node_pos(ow.node_id) {
+                    let ohub = Vec3::new(onp.x + ow.lateral_offset_m(), onp.y, onp.z);
+                    (ohub - target).length() < 0.14
+                } else {
+                    false
+                }
+            })
             .map(|ow| ow.id)
     }
 
@@ -947,14 +1137,14 @@ impl Blueprint {
                 FrameStrut { id: 45, a: 7, b: 8 },
             ],
             mounts: vec![
-                PartMount { id: 21, node_id: 1, kind: MountKind::Cab },
-                PartMount { id: 22, node_id: 2, kind: MountKind::Motor },
+                PartMount::simple(21, 1, MountKind::Cab),
+                PartMount::simple(22, 2, MountKind::Motor),
             ],
             wheels: vec![
-                WheelMount { id: 30, node_id: 4, size: WheelSize::Standard, tire: TireKind::Pneumatic, suspension: SuspensionKind::Coilover },
-                WheelMount { id: 31, node_id: 5, size: WheelSize::Standard, tire: TireKind::Pneumatic, suspension: SuspensionKind::Coilover },
-                WheelMount { id: 32, node_id: 6, size: WheelSize::Standard, tire: TireKind::Pneumatic, suspension: SuspensionKind::TrailingArm },
-                WheelMount { id: 33, node_id: 7, size: WheelSize::Standard, tire: TireKind::Pneumatic, suspension: SuspensionKind::TrailingArm },
+                WheelMount::preset(30, 4, WheelSize::Standard, TireKind::Pneumatic, SuspensionKind::Coilover),
+                WheelMount::preset(31, 5, WheelSize::Standard, TireKind::Pneumatic, SuspensionKind::Coilover),
+                WheelMount::preset(32, 6, WheelSize::Standard, TireKind::Pneumatic, SuspensionKind::TrailingArm),
+                WheelMount::preset(33, 7, WheelSize::Standard, TireKind::Pneumatic, SuspensionKind::TrailingArm),
             ],
             chains: vec![
                 DriveChain { motor_id: 22, wheel_id: 32, reversed: false },
@@ -967,6 +1157,7 @@ impl Blueprint {
             tracks: vec![],
             cockpit: CockpitLayout::default(),
             tuning: PhysicsTuning::default(),
+            grid_spec: None,
         }
     }
 
@@ -1000,15 +1191,15 @@ impl Blueprint {
                 FrameStrut { id: 22, a: 1, b: 5 },
             ],
             mounts: vec![
-                PartMount { id: 20, node_id: 1, kind: MountKind::Cab },
-                PartMount { id: 21, node_id: 2, kind: MountKind::Motor },
-                PartMount { id: 22, node_id: 3, kind: MountKind::Weight },
+                PartMount::simple(20, 1, MountKind::Cab),
+                PartMount::simple(21, 2, MountKind::Motor),
+                PartMount::simple(22, 3, MountKind::Weight),
             ],
             wheels: vec![
-                WheelMount { id: 30, node_id: 4, size: WheelSize::Small, tire: TireKind::Solid, suspension: SuspensionKind::Coilover },
-                WheelMount { id: 31, node_id: 5, size: WheelSize::Small, tire: TireKind::Solid, suspension: SuspensionKind::Coilover },
-                WheelMount { id: 32, node_id: 6, size: WheelSize::Small, tire: TireKind::Solid, suspension: SuspensionKind::Coilover },
-                WheelMount { id: 33, node_id: 7, size: WheelSize::Small, tire: TireKind::Solid, suspension: SuspensionKind::Coilover },
+                WheelMount::preset(30, 4, WheelSize::Small, TireKind::Solid, SuspensionKind::Coilover),
+                WheelMount::preset(31, 5, WheelSize::Small, TireKind::Solid, SuspensionKind::Coilover),
+                WheelMount::preset(32, 6, WheelSize::Small, TireKind::Solid, SuspensionKind::Coilover),
+                WheelMount::preset(33, 7, WheelSize::Small, TireKind::Solid, SuspensionKind::Coilover),
             ],
             chains: vec![
                 DriveChain { motor_id: 21, wheel_id: 30, reversed: false },
@@ -1023,6 +1214,7 @@ impl Blueprint {
             tracks: vec![],
             cockpit: CockpitLayout::default(),
             tuning: PhysicsTuning::default(),
+            grid_spec: None,
         }
     }
 
@@ -1066,17 +1258,17 @@ impl Blueprint {
                 FrameStrut { id: 58, a: 9, b: 100 },
             ],
             mounts: vec![
-                PartMount { id: 21, node_id: 1, kind: MountKind::Cab },
-                PartMount { id: 22, node_id: 2, kind: MountKind::Motor },
-                PartMount { id: 23, node_id: 3, kind: MountKind::Weight },
+                PartMount::simple(21, 1, MountKind::Cab),
+                PartMount::simple(22, 2, MountKind::Motor),
+                PartMount::simple(23, 3, MountKind::Weight),
             ],
             wheels: vec![
-                WheelMount { id: 30, node_id: 4, size: WheelSize::Standard, tire: TireKind::Pneumatic, suspension: SuspensionKind::LiveAxle },
-                WheelMount { id: 31, node_id: 5, size: WheelSize::Standard, tire: TireKind::Pneumatic, suspension: SuspensionKind::LiveAxle },
-                WheelMount { id: 32, node_id: 6, size: WheelSize::Standard, tire: TireKind::Solid, suspension: SuspensionKind::Coilover },
-                WheelMount { id: 33, node_id: 7, size: WheelSize::Standard, tire: TireKind::Solid, suspension: SuspensionKind::Coilover },
-                WheelMount { id: 34, node_id: 8, size: WheelSize::Standard, tire: TireKind::Solid, suspension: SuspensionKind::Coilover },
-                WheelMount { id: 35, node_id: 9, size: WheelSize::Standard, tire: TireKind::Solid, suspension: SuspensionKind::Coilover },
+                WheelMount::preset(30, 4, WheelSize::Standard, TireKind::Pneumatic, SuspensionKind::LiveAxle),
+                WheelMount::preset(31, 5, WheelSize::Standard, TireKind::Pneumatic, SuspensionKind::LiveAxle),
+                WheelMount::preset(32, 6, WheelSize::Standard, TireKind::Solid, SuspensionKind::Coilover),
+                WheelMount::preset(33, 7, WheelSize::Standard, TireKind::Solid, SuspensionKind::Coilover),
+                WheelMount::preset(34, 8, WheelSize::Standard, TireKind::Solid, SuspensionKind::Coilover),
+                WheelMount::preset(35, 9, WheelSize::Standard, TireKind::Solid, SuspensionKind::Coilover),
             ],
             chains: vec![
                 DriveChain { motor_id: 22, wheel_id: 34, reversed: false },
@@ -1095,6 +1287,7 @@ impl Blueprint {
                 diff: DiffKind::Locked,
                 ..PhysicsTuning::default()
             },
+            grid_spec: None,
         }
     }
 
@@ -1129,17 +1322,17 @@ impl Blueprint {
                 FrameStrut { id: 21, a: 4, b: 5 },
             ],
             mounts: vec![
-                PartMount { id: 22, node_id: 1, kind: MountKind::Cab },
-                PartMount { id: 23, node_id: 2, kind: MountKind::Motor },
-                PartMount { id: 24, node_id: 3, kind: MountKind::Motor },
+                PartMount::simple(22, 1, MountKind::Cab),
+                PartMount::simple(23, 2, MountKind::Motor),
+                PartMount::simple(24, 3, MountKind::Motor),
             ],
             wheels: vec![
-                WheelMount { id: 30, node_id: 4, size: WheelSize::Standard, tire: TireKind::Solid, suspension: SuspensionKind::Coilover },
-                WheelMount { id: 31, node_id: 5, size: WheelSize::Standard, tire: TireKind::Solid, suspension: SuspensionKind::Coilover },
-                WheelMount { id: 32, node_id: 6, size: WheelSize::Standard, tire: TireKind::Solid, suspension: SuspensionKind::Coilover },
-                WheelMount { id: 33, node_id: 7, size: WheelSize::Standard, tire: TireKind::Solid, suspension: SuspensionKind::Coilover },
-                WheelMount { id: 34, node_id: 8, size: WheelSize::Standard, tire: TireKind::Solid, suspension: SuspensionKind::Coilover },
-                WheelMount { id: 35, node_id: 9, size: WheelSize::Standard, tire: TireKind::Solid, suspension: SuspensionKind::Coilover },
+                WheelMount::preset(30, 4, WheelSize::Standard, TireKind::Solid, SuspensionKind::Coilover),
+                WheelMount::preset(31, 5, WheelSize::Standard, TireKind::Solid, SuspensionKind::Coilover),
+                WheelMount::preset(32, 6, WheelSize::Standard, TireKind::Solid, SuspensionKind::Coilover),
+                WheelMount::preset(33, 7, WheelSize::Standard, TireKind::Solid, SuspensionKind::Coilover),
+                WheelMount::preset(34, 8, WheelSize::Standard, TireKind::Solid, SuspensionKind::Coilover),
+                WheelMount::preset(35, 9, WheelSize::Standard, TireKind::Solid, SuspensionKind::Coilover),
             ],
             chains: vec![
                 DriveChain { motor_id: 23, wheel_id: 34, reversed: false },
@@ -1155,6 +1348,7 @@ impl Blueprint {
                 diff: DiffKind::Locked,
                 ..PhysicsTuning::default()
             },
+            grid_spec: None,
         }
     }
 
@@ -1189,15 +1383,15 @@ impl Blueprint {
                 FrameStrut { id: 23, a: 7, b: 5 },
             ],
             mounts: vec![
-                PartMount { id: 24, node_id: 1, kind: MountKind::Cab },
-                PartMount { id: 25, node_id: 2, kind: MountKind::Motor },
-                PartMount { id: 26, node_id: 7, kind: MountKind::Weight },
+                PartMount::simple(24, 1, MountKind::Cab),
+                PartMount::simple(25, 2, MountKind::Motor),
+                PartMount::simple(26, 7, MountKind::Weight),
             ],
             wheels: vec![
-                WheelMount { id: 30, node_id: 4, size: WheelSize::Small, tire: TireKind::Pneumatic, suspension: SuspensionKind::Coilover },
-                WheelMount { id: 31, node_id: 5, size: WheelSize::Monster, tire: TireKind::Pneumatic, suspension: SuspensionKind::TrailingArm },
-                WheelMount { id: 32, node_id: 6, size: WheelSize::Monster, tire: TireKind::Pneumatic, suspension: SuspensionKind::TrailingArm },
-                WheelMount { id: 33, node_id: 7, size: WheelSize::Small, tire: TireKind::Pneumatic, suspension: SuspensionKind::Coilover },
+                WheelMount::preset(30, 4, WheelSize::Small, TireKind::Pneumatic, SuspensionKind::Coilover),
+                WheelMount::preset(31, 5, WheelSize::Monster, TireKind::Pneumatic, SuspensionKind::TrailingArm),
+                WheelMount::preset(32, 6, WheelSize::Monster, TireKind::Pneumatic, SuspensionKind::TrailingArm),
+                WheelMount::preset(33, 7, WheelSize::Small, TireKind::Pneumatic, SuspensionKind::Coilover),
             ],
             chains: vec![
                 DriveChain { motor_id: 25, wheel_id: 31, reversed: false },
@@ -1210,6 +1404,7 @@ impl Blueprint {
             tracks: vec![],
             cockpit: CockpitLayout::default(),
             tuning: PhysicsTuning::default(),
+            grid_spec: None,
         }
     }
 
@@ -1251,15 +1446,15 @@ impl Blueprint {
                 FrameStrut { id: 44, a: 9, b: 8 },
             ],
             mounts: vec![
-                PartMount { id: 20, node_id: 1, kind: MountKind::Cab },
-                PartMount { id: 21, node_id: 2, kind: MountKind::Motor },
-                PartMount { id: 22, node_id: 4, kind: MountKind::Weight },
+                PartMount::simple(20, 1, MountKind::Cab),
+                PartMount::simple(21, 2, MountKind::Motor),
+                PartMount::simple(22, 4, MountKind::Weight),
             ],
             wheels: vec![
-                WheelMount { id: 30, node_id: 5, size: WheelSize::Standard, tire: TireKind::Solid, suspension: SuspensionKind::LiveAxle },
-                WheelMount { id: 31, node_id: 6, size: WheelSize::Standard, tire: TireKind::Solid, suspension: SuspensionKind::LiveAxle },
-                WheelMount { id: 32, node_id: 7, size: WheelSize::Standard, tire: TireKind::Pneumatic, suspension: SuspensionKind::TrailingArm },
-                WheelMount { id: 33, node_id: 8, size: WheelSize::Standard, tire: TireKind::Pneumatic, suspension: SuspensionKind::TrailingArm },
+                WheelMount::preset(30, 5, WheelSize::Standard, TireKind::Solid, SuspensionKind::LiveAxle),
+                WheelMount::preset(31, 6, WheelSize::Standard, TireKind::Solid, SuspensionKind::LiveAxle),
+                WheelMount::preset(32, 7, WheelSize::Standard, TireKind::Pneumatic, SuspensionKind::TrailingArm),
+                WheelMount::preset(33, 8, WheelSize::Standard, TireKind::Pneumatic, SuspensionKind::TrailingArm),
             ],
             chains: vec![
                 DriveChain { motor_id: 21, wheel_id: 32, reversed: false },
@@ -1272,6 +1467,7 @@ impl Blueprint {
             tracks: vec![],
             cockpit: CockpitLayout::default(),
             tuning: PhysicsTuning::default(),
+            grid_spec: None,
         }
     }
 
@@ -1315,14 +1511,14 @@ impl Blueprint {
                 FrameStrut { id: 26, a: 7, b: 8 },
             ],
             mounts: vec![
-                PartMount { id: 30, node_id: 1, kind: MountKind::Cab },
-                PartMount { id: 31, node_id: 2, kind: MountKind::Motor },
+                PartMount::simple(30, 1, MountKind::Cab),
+                PartMount::simple(31, 2, MountKind::Motor),
             ],
             wheels: vec![
-                WheelMount { id: 40, node_id: 4, size: WheelSize::Small, tire: TireKind::Pneumatic, suspension: SuspensionKind::Coilover },
-                WheelMount { id: 41, node_id: 5, size: WheelSize::Small, tire: TireKind::Pneumatic, suspension: SuspensionKind::Coilover },
-                WheelMount { id: 42, node_id: 6, size: WheelSize::Small, tire: TireKind::Pneumatic, suspension: SuspensionKind::TrailingArm },
-                WheelMount { id: 43, node_id: 7, size: WheelSize::Small, tire: TireKind::Pneumatic, suspension: SuspensionKind::TrailingArm },
+                WheelMount::preset(40, 4, WheelSize::Small, TireKind::Pneumatic, SuspensionKind::Coilover),
+                WheelMount::preset(41, 5, WheelSize::Small, TireKind::Pneumatic, SuspensionKind::Coilover),
+                WheelMount::preset(42, 6, WheelSize::Small, TireKind::Pneumatic, SuspensionKind::TrailingArm),
+                WheelMount::preset(43, 7, WheelSize::Small, TireKind::Pneumatic, SuspensionKind::TrailingArm),
             ],
             chains: vec![
                 // True FWD: Front wheels both steer AND pull!
@@ -1342,6 +1538,7 @@ impl Blueprint {
                 grip_scale: 1.08,
                 ..PhysicsTuning::default()
             },
+            grid_spec: None,
         }
     }
 
@@ -1390,15 +1587,15 @@ impl Blueprint {
                 FrameStrut { id: 49, a: 4, b: 9 },
             ],
             mounts: vec![
-                PartMount { id: 30, node_id: 1, kind: MountKind::Cab },
-                PartMount { id: 31, node_id: 2, kind: MountKind::Motor },
-                PartMount { id: 32, node_id: 3, kind: MountKind::Motor },
+                PartMount::simple(30, 1, MountKind::Cab),
+                PartMount::simple(31, 2, MountKind::Motor),
+                PartMount::simple(32, 3, MountKind::Motor),
             ],
             wheels: vec![
-                WheelMount { id: 40, node_id: 5, size: WheelSize::Small, tire: TireKind::Pneumatic, suspension: SuspensionKind::Coilover },
-                WheelMount { id: 41, node_id: 6, size: WheelSize::Small, tire: TireKind::Pneumatic, suspension: SuspensionKind::Coilover },
-                WheelMount { id: 42, node_id: 7, size: WheelSize::Standard, tire: TireKind::Pneumatic, suspension: SuspensionKind::LiveAxle },
-                WheelMount { id: 43, node_id: 8, size: WheelSize::Standard, tire: TireKind::Pneumatic, suspension: SuspensionKind::LiveAxle },
+                WheelMount::preset(40, 5, WheelSize::Small, TireKind::Pneumatic, SuspensionKind::Coilover),
+                WheelMount::preset(41, 6, WheelSize::Small, TireKind::Pneumatic, SuspensionKind::Coilover),
+                WheelMount::preset(42, 7, WheelSize::Standard, TireKind::Pneumatic, SuspensionKind::LiveAxle),
+                WheelMount::preset(43, 8, WheelSize::Standard, TireKind::Pneumatic, SuspensionKind::LiveAxle),
             ],
             chains: vec![
                 DriveChain { motor_id: 31, wheel_id: 42, reversed: false },
@@ -1417,6 +1614,7 @@ impl Blueprint {
                 grip_scale: 1.06,
                 ..PhysicsTuning::default()
             },
+            grid_spec: None,
         }
     }
 
@@ -1464,15 +1662,15 @@ impl Blueprint {
                 FrameStrut { id: 29, a: 9, b: 5 },
             ],
             mounts: vec![
-                PartMount { id: 30, node_id: 1, kind: MountKind::Cab },
-                PartMount { id: 31, node_id: 2, kind: MountKind::Motor },
-                PartMount { id: 32, node_id: 3, kind: MountKind::Weight },
+                PartMount::simple(30, 1, MountKind::Cab),
+                PartMount::simple(31, 2, MountKind::Motor),
+                PartMount::simple(32, 3, MountKind::Weight),
             ],
             wheels: vec![
-                WheelMount { id: 40, node_id: 4, size: WheelSize::Standard, tire: TireKind::Pneumatic, suspension: SuspensionKind::LiveAxle },
-                WheelMount { id: 41, node_id: 5, size: WheelSize::Standard, tire: TireKind::Pneumatic, suspension: SuspensionKind::LiveAxle },
-                WheelMount { id: 42, node_id: 6, size: WheelSize::Standard, tire: TireKind::Pneumatic, suspension: SuspensionKind::LiveAxle },
-                WheelMount { id: 43, node_id: 7, size: WheelSize::Standard, tire: TireKind::Pneumatic, suspension: SuspensionKind::LiveAxle },
+                WheelMount::preset(40, 4, WheelSize::Standard, TireKind::Pneumatic, SuspensionKind::LiveAxle),
+                WheelMount::preset(41, 5, WheelSize::Standard, TireKind::Pneumatic, SuspensionKind::LiveAxle),
+                WheelMount::preset(42, 6, WheelSize::Standard, TireKind::Pneumatic, SuspensionKind::LiveAxle),
+                WheelMount::preset(43, 7, WheelSize::Standard, TireKind::Pneumatic, SuspensionKind::LiveAxle),
             ],
             chains: vec![
                 DriveChain { motor_id: 31, wheel_id: 40, reversed: false },
@@ -1493,6 +1691,7 @@ impl Blueprint {
                 grip_scale: 1.10,
                 ..PhysicsTuning::default()
             },
+            grid_spec: None,
         }
     }
 
@@ -1535,15 +1734,15 @@ impl Blueprint {
                 FrameStrut { id: 27, a: 3, b: 8 },
             ],
             mounts: vec![
-                PartMount { id: 30, node_id: 1, kind: MountKind::Cab },
-                PartMount { id: 31, node_id: 2, kind: MountKind::Motor },
-                PartMount { id: 32, node_id: 3, kind: MountKind::Motor },
+                PartMount::simple(30, 1, MountKind::Cab),
+                PartMount::simple(31, 2, MountKind::Motor),
+                PartMount::simple(32, 3, MountKind::Motor),
             ],
             wheels: vec![
-                WheelMount { id: 40, node_id: 4, size: WheelSize::Monster, tire: TireKind::Pneumatic, suspension: SuspensionKind::Coilover },
-                WheelMount { id: 41, node_id: 5, size: WheelSize::Monster, tire: TireKind::Pneumatic, suspension: SuspensionKind::Coilover },
-                WheelMount { id: 42, node_id: 6, size: WheelSize::Monster, tire: TireKind::Pneumatic, suspension: SuspensionKind::TrailingArm },
-                WheelMount { id: 43, node_id: 7, size: WheelSize::Monster, tire: TireKind::Pneumatic, suspension: SuspensionKind::TrailingArm },
+                WheelMount::preset(40, 4, WheelSize::Monster, TireKind::Pneumatic, SuspensionKind::Coilover),
+                WheelMount::preset(41, 5, WheelSize::Monster, TireKind::Pneumatic, SuspensionKind::Coilover),
+                WheelMount::preset(42, 6, WheelSize::Monster, TireKind::Pneumatic, SuspensionKind::TrailingArm),
+                WheelMount::preset(43, 7, WheelSize::Monster, TireKind::Pneumatic, SuspensionKind::TrailingArm),
             ],
             chains: vec![
                 DriveChain { motor_id: 31, wheel_id: 42, reversed: false },
@@ -1562,6 +1761,7 @@ impl Blueprint {
                 grip_scale: 1.12,
                 ..PhysicsTuning::default()
             },
+            grid_spec: None,
         }
     }
 
@@ -1620,19 +1820,19 @@ impl Blueprint {
                 FrameStrut { id: 47, a: 11, b: 12 },
             ],
             mounts: vec![
-                PartMount { id: 40, node_id: 1, kind: MountKind::Cab },
-                PartMount { id: 41, node_id: 2, kind: MountKind::Motor },
-                PartMount { id: 42, node_id: 3, kind: MountKind::Motor },
-                PartMount { id: 43, node_id: 4, kind: MountKind::Weight },
-                PartMount { id: 44, node_id: 5, kind: MountKind::Weight },
+                PartMount::simple(40, 1, MountKind::Cab),
+                PartMount::simple(41, 2, MountKind::Motor),
+                PartMount::simple(42, 3, MountKind::Motor),
+                PartMount::simple(43, 4, MountKind::Weight),
+                PartMount::simple(44, 5, MountKind::Weight),
             ],
             wheels: vec![
-                WheelMount { id: 50, node_id: 6, size: WheelSize::Standard, tire: TireKind::Pneumatic, suspension: SuspensionKind::LiveAxle },
-                WheelMount { id: 51, node_id: 7, size: WheelSize::Standard, tire: TireKind::Pneumatic, suspension: SuspensionKind::LiveAxle },
-                WheelMount { id: 52, node_id: 8, size: WheelSize::Standard, tire: TireKind::Pneumatic, suspension: SuspensionKind::LiveAxle },
-                WheelMount { id: 53, node_id: 9, size: WheelSize::Standard, tire: TireKind::Pneumatic, suspension: SuspensionKind::LiveAxle },
-                WheelMount { id: 54, node_id: 10, size: WheelSize::Standard, tire: TireKind::Pneumatic, suspension: SuspensionKind::LiveAxle },
-                WheelMount { id: 55, node_id: 11, size: WheelSize::Standard, tire: TireKind::Pneumatic, suspension: SuspensionKind::LiveAxle },
+                WheelMount::preset(50, 6, WheelSize::Standard, TireKind::Pneumatic, SuspensionKind::LiveAxle),
+                WheelMount::preset(51, 7, WheelSize::Standard, TireKind::Pneumatic, SuspensionKind::LiveAxle),
+                WheelMount::preset(52, 8, WheelSize::Standard, TireKind::Pneumatic, SuspensionKind::LiveAxle),
+                WheelMount::preset(53, 9, WheelSize::Standard, TireKind::Pneumatic, SuspensionKind::LiveAxle),
+                WheelMount::preset(54, 10, WheelSize::Standard, TireKind::Pneumatic, SuspensionKind::LiveAxle),
+                WheelMount::preset(55, 11, WheelSize::Standard, TireKind::Pneumatic, SuspensionKind::LiveAxle),
             ],
             chains: vec![
                 DriveChain { motor_id: 41, wheel_id: 50, reversed: false },
@@ -1655,11 +1855,22 @@ impl Blueprint {
                 grip_scale: 1.08,
                 ..PhysicsTuning::default()
             },
+            grid_spec: None,
         }
+    }
+
+    pub fn preset_skeletal_runner() -> Self {
+        crate::grid_compiler::GridBlueprint::preset_skeletal_runner().compile_default()
+    }
+
+    pub fn preset_cab_nucleus() -> Self {
+        crate::grid_compiler::GridBlueprint::preset_cab_nucleus().compile_default()
     }
 
     pub fn from_preset_slug(slug: &str) -> Option<Self> {
         match slug {
+            "skeletal_runner" => Some(Self::preset_skeletal_runner()),
+            "cab_nucleus" => Some(Self::preset_cab_nucleus()),
             "compact_hatch" => Some(Self::preset_compact_hatch()),
             "muscle_coupe" => Some(Self::preset_muscle_coupe()),
             "pickup_4x4" => Some(Self::preset_pickup_4x4()),
@@ -1673,6 +1884,13 @@ impl Blueprint {
             "sidecar_weirdo" => Some(Self::preset_sidecar_weirdo()),
             _ => None,
         }
+    }
+
+    pub fn grid_starter_presets() -> Vec<(&'static str, &'static str, Self)> {
+        vec![
+            ("skeletal_runner", "grid_compiled", Self::preset_skeletal_runner()),
+            ("cab_nucleus", "grid_compiled", Self::preset_cab_nucleus()),
+        ]
     }
 
     /// Full 11-vehicle catalog (`(slug, category, blueprint)`): 5 Real-World Reference Vehicles + 6 Extreme Contraptions.

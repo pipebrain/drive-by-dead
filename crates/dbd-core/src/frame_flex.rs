@@ -77,21 +77,21 @@ impl FrameFlexSolver {
             .collect();
 
         // Distribute strut & mounted organ masses onto nodes
+        let tube_density = if bp.grid_spec.is_some() { 9.5 } else { 28.0 };
         for s in &bp.struts {
             if let (Some(ia), Some(ib)) = (
                 nodes.iter().position(|n| n.node_id == s.a),
                 nodes.iter().position(|n| n.node_id == s.b),
             ) {
                 let len = (nodes[ib].rest_pos - nodes[ia].rest_pos).length();
-                let half_m = 0.5 * len * 28.0;
+                let half_m = 0.5 * len * tube_density;
                 nodes[ia].mass_kg += half_m;
                 nodes[ib].mass_kg += half_m;
             }
         }
         for m in &bp.mounts {
             if let Some(idx) = nodes.iter().position(|n| n.node_id == m.node_id) {
-                // Cab acts as the co-rotational anchor; non-cab masses load their mounting nodes!
-                nodes[idx].mass_kg += m.kind.mass_kg();
+                nodes[idx].mass_kg += m.effective_mass_kg();
             }
         }
 

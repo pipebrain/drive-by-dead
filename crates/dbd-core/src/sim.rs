@@ -145,7 +145,7 @@ impl SimWorld {
             .iter()
             .filter_map(|w| {
                 let np = self.blueprint.node_pos(w.node_id)?;
-                Some(np.y - w.size.rest_travel_m() * 0.82 - w.size.radius_m())
+                Some(np.y - w.rest_travel_m() * 0.82 - w.radius_m())
             })
             .fold(f32::INFINITY, f32::min);
         let min_node_bottom = self
@@ -176,14 +176,15 @@ impl SimWorld {
             .iter()
             .map(|w| {
                 let np = self.blueprint.node_pos(w.node_id).unwrap_or(Vec3::ZERO);
+                let hub_anchor_local = np + Vec3::new(w.lateral_offset_m(), 0.0, 0.0);
                 let anchor_w = self.local_to_world(np);
-                let hub_local = np - Vec3::new(0.0, w.size.rest_travel_m() * 0.75, 0.0);
+                let hub_local = hub_anchor_local - Vec3::new(0.0, w.rest_travel_m() * 0.75, 0.0);
                 let hub_world = self.local_to_world(hub_local);
                 WheelTelemetry {
                     wheel_id: w.id,
                     hub_world: hub_world.to_array(),
                     anchor_world: anchor_w.to_array(),
-                    compression_m: w.size.rest_travel_m() * 0.25,
+                    compression_m: w.rest_travel_m() * 0.25,
                     tire_squish_m: 0.0,
                     camber_deg: 0.0,
                     shoulder_offset_m: 0.0,
@@ -452,7 +453,8 @@ impl SimWorld {
         };
 
         // 3. Pre-pass: Differential Torque Allocation for Independent Chained Wheels!
-        let motor_torque_each = 4_100.0_f32;
+        let power_eff = self.summary.power_efficiency.clamp(0.45, 1.0);
+        let motor_torque_each = 4_100.0_f32 * power_eff;
         let has_steered_wheels = self.summary.steered_wheel_count > 0;
         let dual_tracks = self.blueprint.tracks.len() >= 2;
 
@@ -482,7 +484,7 @@ impl SimWorld {
                 })
                 .collect();
             if !active_chains.is_empty() {
-                let r = wm.size.radius_m();
+                let r = wm.radius_m();
                 let omega = self.wheels[wi].rim_speed_mps / r;
                 let v_ratio = (self.wheels[wi].rim_speed_mps.abs() / 25.0).clamp(0.0, 1.15);
                 let rev = if active_chains.iter().any(|c| c.reversed) {
@@ -490,8 +492,19 @@ impl SimWorld {
                 } else {
                     1.0
                 };
-                // Contribute motor torque share per active chain
-                total_standalone_motor_torque += (active_chains.len() as f32)
+                let chain_power_sum: f32 = active_chains
+                    .iter()
+                    .map(|c| {
+                        self.blueprint
+                            .mounts
+                            .iter()
+                            .find(|m| m.id == c.motor_id)
+                            .map(|m| m.effective_power_scale())
+                            .unwrap_or(1.0)
+                    })
+                    .sum();
+                // Contribute motor torque share per active chain (scaled by volumetric engine power!)
+                total_standalone_motor_torque += chain_power_sum
                     * (motor_torque_each * 0.55)
                     * (1.0 - 0.68 * v_ratio).max(0.10)
                     * drive_cmd
@@ -532,33 +545,29 @@ impl SimWorld {
             let mut side_x = 0.0_f32;
             for &wid in &t.wheel_ids {
                 if let Some(wm) = self.blueprint.wheels.iter().find(|w| w.id == wid) {
-                    m_eff += 0.5 * wm.size.mass_kg();
+                    m_eff += 0.5 * wm.mass_kg();
                     if let Some(np) = self.flex.deformed_node_pos(wm.node_id) {
-                        side_x += np.x;
+                        side_x += np.x + wm.lateral_offset_m();
                     }
                 }
             }
             side_x /= t.wheel_ids.len().max(1) as f32;
             track_eff_mass[ti] = m_eff;
 
-            let mut chains_on_track = 0usize;
+            let mut chain_power_on_track = 0.0_f32;
             let mut rev_sign = 1.0_f32;
             for c in &self.blueprint.chains {
-                let motor_ok = self
-                    .blueprint
-                    .mounts
-                    .iter()
-                    .find(|m| m.id == c.motor_id)
-                    .map(|m| self.flex.is_node_connected(m.node_id))
-                    .unwrap_or(false);
-                if motor_ok && t.wheel_ids.contains(&c.wheel_id) {
-                    chains_on_track += 1;
-                    if c.reversed {
-                        rev_sign = -1.0;
+                if let Some(motor) = self.blueprint.mounts.iter().find(|m| m.id == c.motor_id) {
+                    if self.flex.is_node_connected(motor.node_id) && t.wheel_ids.contains(&c.wheel_id)
+                    {
+                        chain_power_on_track += motor.effective_power_scale();
+                        if c.reversed {
+                            rev_sign = -1.0;
+                        }
                     }
                 }
             }
-            if chains_on_track > 0 {
+            if chain_power_on_track > 0.0 {
                 let side_sign = if side_x < -0.05 {
                     -1.0
                 } else if side_x > 0.05 {
@@ -582,11 +591,11 @@ impl SimWorld {
                     .wheel_ids
                     .iter()
                     .filter_map(|wid| self.blueprint.wheels.iter().find(|w| w.id == *wid))
-                    .map(|w| w.size.radius_m())
+                    .map(|w| w.radius_m())
                     .sum::<f32>()
                     / (t.wheel_ids.len().max(1) as f32);
                 let v_ratio = (self.tracks[ti].belt_speed_mps.abs() / 22.0).clamp(0.0, 1.15);
-                let torque = (chains_on_track as f32)
+                let torque = chain_power_on_track
                     * motor_torque_each
                     * (1.0 - 0.72 * v_ratio).max(0.08)
                     * skid_cmd
@@ -621,17 +630,19 @@ impl SimWorld {
             let node_local = self.flex.nodes[node_idx].rest_pos
                 + self.flex.nodes[node_idx].plastic_offset
                 + self.flex.nodes[node_idx].elastic_disp;
+            let hub_mount_local = node_local + Vec3::new(wm.lateral_offset_m(), 0.0, 0.0);
             let node_theta = self.flex.nodes[node_idx].theta;
 
-            let anchor_world = self.local_to_world(node_local);
-            self.wheels[wi].anchor_world = anchor_world.to_array();
+            let inner_anchor_world = self.local_to_world(node_local);
+            let anchor_world = self.local_to_world(hub_mount_local);
+            self.wheels[wi].anchor_world = inner_anchor_world.to_array();
 
             if !connected {
                 // Severed wheel no longer supports or drives the vehicle!
                 self.wheels[wi].grounded = false;
                 self.wheels[wi].normal_load_n = 0.0;
                 self.wheels[wi].hub_world =
-                    (anchor_world - chassis_up * wm.size.rest_travel_m()).to_array();
+                    (anchor_world - chassis_up * wm.rest_travel_m()).to_array();
                 continue;
             }
 
@@ -644,9 +655,9 @@ impl SimWorld {
             let steer_angle = if track_idx.is_none() {
                 if let Some(rod) = self.blueprint.steer_rods.iter().find(|s| s.wheel_id == wm.id) {
                     let sign = if rod.inverted { -1.0 } else { 1.0 };
-                    let dz = pivot_z - node_local.z;
+                    let dz = pivot_z - hub_mount_local.z;
                     if let Some(r_turn) = turn_radius {
-                        let denom = r_turn - node_local.x;
+                        let denom = r_turn - hub_mount_local.x;
                         let ack = if denom.abs() > 0.25 {
                             (dz / denom).atan()
                         } else {
@@ -678,15 +689,15 @@ impl SimWorld {
                         let diff_comp = prev_compressions[wi] - prev_compressions[pi];
                         // Anti-Roll Bar cross-wheel force transfer!
                         anti_roll_force = 15_500.0 * tuning.spring_scale * diff_comp;
-                        let axle_span = (node_local.x.abs() * 2.0).max(0.8);
-                        let sign_x = node_local.x.signum();
+                        let axle_span = (hub_mount_local.x.abs() * 2.0).max(0.8);
+                        let sign_x = hub_mount_local.x.signum();
                         extra_camber_roll += (diff_comp * sign_x / axle_span).atan() * 0.65;
                     }
                 }
             } else if wm.suspension == SuspensionKind::TrailingArm {
                 // Swing-arm roll-camber compensation
-                let stroke_frac = prev_compressions[wi] / wm.size.rest_travel_m().max(0.2);
-                extra_camber_roll -= node_local.x.signum() * (stroke_frac - 0.3) * 0.10;
+                let stroke_frac = prev_compressions[wi] / wm.rest_travel_m().max(0.2);
+                extra_camber_roll -= hub_mount_local.x.signum() * (stroke_frac - 0.3) * 0.10;
             }
 
             let q_steer = Quat::from_axis_angle(Vec3::UP, -steer_angle);
@@ -697,9 +708,9 @@ impl SimWorld {
             let wheel_axle = self.rot.rotate_vec3(q_wheel_local.rotate_vec3(Vec3::RIGHT));
             let susp_up = self.rot.rotate_vec3(q_camber.rotate_vec3(Vec3::UP));
 
-            let rest_len = wm.size.rest_travel_m();
-            let radius = wm.size.radius_m();
-            let width = wm.size.width_m();
+            let rest_len = wm.rest_travel_m();
+            let radius = wm.radius_m();
+            let width = wm.width_m();
 
             // Trailing-arm rearward arc swing under compression
             let trailing_shift = if wm.suspension == SuspensionKind::TrailingArm {
@@ -739,9 +750,7 @@ impl SimWorld {
                 self.active_surface = c3d.surface;
 
                 let (base_normal_n, tire_squish) = evaluate_suspension_and_tire_vertical(
-                    wm.size,
-                    wm.tire,
-                    wm.suspension,
+                    wm,
                     clamped_comp,
                     comp_vel,
                     tuning.spring_scale,
@@ -769,14 +778,14 @@ impl SimWorld {
                     self.tracks[ti].grounded_spans += 1;
                     self.tracks[ti].belt_speed_mps
                 } else {
-                    let i_rot = wm.size.rotational_inertia();
+                    let i_rot = wm.rotational_inertia();
                     let i_linear = (i_rot / (radius * radius)).max(8.0);
                     let mut wheel_v = self.wheels[wi].rim_speed_mps;
 
                     let alloc_tau = wheel_allocated_torque[wi];
                     if alloc_tau.abs() > 0.1 {
-                        let skid_factor = if !has_steered_wheels && node_local.x.abs() > 0.1 {
-                            1.0 - node_local.x.signum() * self.smoothed_steer * 0.55
+                        let skid_factor = if !has_steered_wheels && hub_mount_local.x.abs() > 0.1 {
+                            1.0 - hub_mount_local.x.signum() * self.smoothed_steer * 0.55
                         } else {
                             1.0
                         };
@@ -786,10 +795,9 @@ impl SimWorld {
                     wheel_v
                 };
 
-                let hb_rear = input.handbrake && node_local.z > pivot_z - 0.1;
+                let hb_rear = input.handbrake && hub_mount_local.z > pivot_z - 0.1;
                 let (f_long, f_lat) = evaluate_dugoff_3d_forces(
-                    wm.size,
-                    wm.tire,
+                    wm,
                     c3d.surface,
                     normal_n,
                     rim_v,
@@ -806,7 +814,7 @@ impl SimWorld {
                 if let Some(ti) = track_idx {
                     track_net_long_force[ti] += f_long;
                 } else {
-                    let i_rot = wm.size.rotational_inertia();
+                    let i_rot = wm.rotational_inertia();
                     let i_linear = (i_rot / (radius * radius)).max(8.0);
                     let brake_level = service_brake.max(if hb_rear { 1.0 } else { 0.0 });
                     self.wheels[wi].rim_speed_mps -= (f_long / i_linear) * dt;
@@ -881,7 +889,7 @@ impl SimWorld {
                 grounded_wheel_hubs.push((wm.id, hub_world, radius, track_idx));
 
                 if track_idx.is_none() {
-                    let i_rot = wm.size.rotational_inertia();
+                    let i_rot = wm.rotational_inertia();
                     let i_linear = (i_rot / (radius * radius)).max(8.0);
                     if wheel_allocated_torque[wi].abs() > 0.5 {
                         // On an Open Diff, an airborne wheel spins up rapidly while starving the grounded side!
@@ -992,7 +1000,7 @@ impl SimWorld {
                     .enumerate()
                     .find(|(_, w)| w.id == wid)
                 {
-                    let r = wm.size.radius_m();
+                    let r = wm.radius_m();
                     self.wheels[wi].rim_speed_mps = v_belt;
                     self.wheels[wi].spin_angle_rad += (v_belt / r) * dt;
                 }

@@ -1,6 +1,6 @@
 :root {
   --bg: #111318;
-  --panel: rgba(18, 21, 28, 0.88);
+  --panel: rgba(18, 21, 28, 0.90);
   --panel-border: #353b4a;
   --ink: #f3f4f6;
   --muted: #9ca3af;
@@ -54,14 +54,13 @@ html, body {
   left: 0;
   right: 0;
   min-height: 46px;
-  max-height: 11vh;
   padding: 6px 12px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  background: rgba(12, 14, 19, 0.86);
+  background: rgba(12, 14, 19, 0.88);
   border-bottom: 2px solid var(--panel-border);
   z-index: 10;
 }
@@ -94,6 +93,11 @@ button {
   cursor: pointer;
 }
 
+button:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
+
 .btn-primary {
   background: var(--orange);
   color: #111;
@@ -113,6 +117,12 @@ button {
   font-weight: 900;
   border: 2px solid #fff;
   padding: 5px 10px;
+}
+
+.btn-night.is-night {
+  background: #171a36;
+  border-color: #818cf8;
+  color: #e0e7ff;
 }
 
 .pad-badge {
@@ -145,7 +155,7 @@ button {
   font-weight: 700;
 }
 
-.btn-chip:hover, .tool-btn:hover {
+.btn-chip:hover, .tool-btn:hover, .pill-btn:hover, .step-arrow:hover {
   border-color: var(--accent);
 }
 
@@ -168,11 +178,11 @@ button {
 
 .verdict-banner {
   position: fixed;
-  top: 54px;
+  top: calc(var(--topbar-h, 48px) + 6px);
   left: 12px;
-  max-width: min(600px, calc(100vw - 290px));
+  max-width: min(620px, calc(100vw - 305px));
   padding: 6px 11px;
-  background: rgba(17, 20, 27, 0.9);
+  background: rgba(17, 20, 27, 0.92);
   border-left: 4px solid var(--accent);
   border-top: 1px solid var(--panel-border);
   border-right: 1px solid var(--panel-border);
@@ -190,15 +200,161 @@ button {
 
 .side-hud {
   position: fixed;
-  top: 54px;
+  top: calc(var(--topbar-h, 48px) + 6px);
   right: 10px;
-  width: 272px;
-  max-height: calc(100vh - 150px);
+  width: 284px;
+  max-height: calc(100vh - var(--topbar-h, 48px) - 120px);
   overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 6px;
   z-index: 9;
+}
+
+body.mode-drive .side-hud {
+  max-height: calc(100vh - var(--topbar-h, 48px) - 20px);
+}
+
+.hud-panel {
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  padding: 6px 8px;
+  font-size: 11px;
+}
+
+.hud-panel summary {
+  cursor: pointer;
+  font-weight: 900;
+  color: var(--accent);
+  letter-spacing: 0.04em;
+  outline: none;
+}
+
+.radar-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 2px 0 0;
+}
+
+/* Left/Right Selectors Directly Underneath the Pokémon Compromise Radar */
+.archetype-steppers {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 3px;
+  padding-top: 5px;
+  border-top: 1px dashed #374151;
+}
+
+.stepper-row {
+  display: grid;
+  grid-template-columns: 46px 24px 1fr 24px;
+  align-items: center;
+  gap: 4px;
+}
+
+.step-lbl {
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--muted);
+  letter-spacing: 0.04em;
+}
+
+.step-arrow {
+  background: #171c27;
+  color: var(--accent);
+  border: 1px solid #475066;
+  padding: 2px 0;
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 1.2;
+}
+
+.step-val {
+  text-align: center;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--ink);
+  background: #131722;
+  border: 1px solid #2b3244;
+  padding: 2px 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.budget-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 6px;
+  padding-top: 5px;
+  border-top: 1px dashed #374151;
+}
+
+.budget-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.budget-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.budget-head b {
+  color: var(--ink);
+}
+
+.meter-track {
+  width: 100%;
+  height: 6px;
+  background: #121620;
+  border: 1px solid #2f374a;
+  overflow: hidden;
+}
+
+.meter-fill {
+  height: 100%;
+  transition: width 120ms ease-out, background-color 120ms ease-out;
+}
+
+.meter-fill.ok {
+  background: var(--green);
+}
+
+.meter-fill.cyan {
+  background: var(--cyan);
+}
+
+.meter-fill.warn {
+  background: var(--orange);
+}
+
+.meter-fill.crit {
+  background: var(--danger);
+}
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px 8px;
+  margin-top: 5px;
+  padding-top: 4px;
+  border-top: 1px dashed #374151;
+  font-size: 11px;
+}
+
+.warning-list {
+  margin: 5px 0 0;
+  padding-left: 15px;
+  color: #fca5a5;
+  font-size: 10.5px;
+  line-height: 1.3;
 }
 
 .lab-controls {
@@ -241,43 +397,6 @@ button {
   border-top: 1px dashed #374151;
   color: var(--ink);
   font-weight: 700;
-}
-
-.hud-panel {
-  background: var(--panel);
-  border: 1px solid var(--panel-border);
-  padding: 6px 8px;
-  font-size: 11px;
-}
-
-.hud-panel summary {
-  cursor: pointer;
-  font-weight: 900;
-  color: var(--accent);
-  letter-spacing: 0.04em;
-  outline: none;
-}
-
-.radar-wrap {
-  display: flex;
-  justify-content: center;
-  padding: 4px 0 2px;
-}
-
-.stats-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 3px 8px;
-  padding-top: 4px;
-  border-top: 1px dashed #374151;
-  font-size: 11px;
-}
-
-.warning-list {
-  margin: 5px 0 0;
-  padding-left: 15px;
-  color: #fca5a5;
-  font-size: 11px;
 }
 
 .preset-grid {
@@ -460,14 +579,15 @@ button {
   line-height: 1.35;
 }
 
+/* Bottom 5-Tool Voxel-to-Skeleton Workbench */
 .builder-bar {
   position: fixed;
   bottom: 0;
   left: 0;
   right: 0;
-  background: rgba(13, 15, 21, 0.92);
+  background: rgba(13, 15, 21, 0.94);
   border-top: 2px solid var(--panel-border);
-  padding: 6px 10px 8px;
+  padding: 6px 12px 8px;
   z-index: 10;
 }
 
@@ -478,31 +598,43 @@ button {
 .tool-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
+  align-items: center;
+  gap: 6px;
+}
+
+.pro-toggle {
+  margin-left: auto;
+  font-size: 11px;
+}
+
+.pro-toggle.active {
+  border-color: var(--cyan);
+  color: var(--cyan);
 }
 
 .tool-btn {
   background: #1b202c;
   color: var(--ink);
   border: 1px solid #475066;
-  padding: 5px 8px;
+  padding: 6px 10px;
   font-weight: 800;
-  font-size: 11px;
+  font-size: 11.5px;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
 }
 
 .tool-btn .key {
   background: #2e3648;
   color: var(--accent);
-  padding: 1px 4px;
+  padding: 1px 5px;
   font-size: 10px;
 }
 
 .tool-btn small {
   color: var(--cyan);
   font-weight: 700;
+  font-size: 10px;
 }
 
 .tool-btn.active {
@@ -525,17 +657,90 @@ button {
   color: #fecaca;
 }
 
-.tool-hint {
+.sub-bar {
   margin-top: 5px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.sub-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.sub-group[hidden] {
+  display: none !important;
+}
+
+.sub-label {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--muted);
+}
+
+.pill-btn {
+  background: #161b26;
+  color: var(--ink);
+  border: 1px solid #3f485e;
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.pill-btn.active {
+  background: #0e2e3b;
+  border-color: var(--cyan);
+  color: #cffafe;
+}
+
+.inline-slider {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   font-size: 11px;
   color: var(--muted);
+  background: #151924;
+  border: 1px solid #31384b;
+  padding: 2px 7px;
+}
+
+.inline-slider b {
+  color: var(--cyan);
+}
+
+.inline-slider input[type="range"] {
+  width: 84px;
+  accent-color: var(--accent);
+}
+
+.spec-pill {
+  font-size: 11px;
+  font-weight: 800;
+  color: #bbf7d0;
+  background: #0b2416;
+  border: 1px solid #166534;
+  padding: 2px 8px;
+}
+
+.tool-hint {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.tool-hint b {
+  color: var(--ink);
 }
 
 .drive-telemetry {
   position: fixed;
   left: 12px;
-  bottom: 84px;
-  background: rgba(14, 17, 23, 0.88);
+  bottom: 112px;
+  background: rgba(14, 17, 23, 0.90);
   border: 1px solid var(--panel-border);
   border-left: 4px solid var(--cyan);
   padding: 5px 10px;
@@ -582,7 +787,7 @@ body.mode-drive .drive-telemetry {
 
 @media (max-width: 780px) {
   .side-hud {
-    width: 215px;
+    width: 225px;
   }
   .verdict-banner {
     max-width: calc(100vw - 24px);

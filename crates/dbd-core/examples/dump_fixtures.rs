@@ -6,7 +6,8 @@ fn main() {
     let out_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
     fs::create_dir_all(&out_dir).expect("create fixtures dir");
 
-    let presets = Blueprint::all_presets();
+    let mut presets = Blueprint::all_presets();
+    presets.extend(Blueprint::grid_starter_presets());
     let count = presets.len();
 
     for (slug, _category, bp) in presets {

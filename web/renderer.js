@@ -1,5 +1,7 @@
-// Zero-texture flat-shaded low-poly WebGL2 + WebXR renderer with 3D cambered tires,
-// suspension linkages (Coilover / Trailing-Arm / Solid Live-Axle + ARB), and live 3D Beam Stress Heat-Glow.
+// Zero-texture flat-shaded low-poly WebGL2 + WebXR renderer with:
+// - Exposed Skeletal Auto-Truss, Volumetric Engines (cylinder banks, blowers, headers), & Double-Wishbone Linkages
+// - Optional Scrap Sheet Skin & Heavy Bolted Armor (with auto-carved wheel arches & 1st-person Cab blast shutters)
+// - Dynamic Sun Day / Pitch-Black Night Shader with real 3D Vehicle Floodlight Cones & Alternator Brownout
 
 const VS_SRC = `#version 300 es
 precision highp float;
@@ -23,9 +25,22 @@ in vec3 vWorldPos;
 in vec3 vColor;
 
 uniform vec3 uCamPos;
+uniform float uNightMode;
+uniform int uSpotCount;
+uniform vec4 uSpotPos[8]; // xyz = world lens pos, w = intensity (scaled by alternator kW efficiency)
+uniform vec4 uSpotDir[8]; // xyz = world beam dir, w = outer cone cos
+uniform vec3 uCabGlowPos;
+
 out vec4 outColor;
 
 void main() {
+  // Colors with component > 1.05 act as self-illuminated lamps, glowing gauges, ghost sockets, or red-hot welds!
+  float maxC = max(vColor.r, max(vColor.g, vColor.b));
+  if (maxC > 1.05) {
+    outColor = vec4(min(vColor, vec3(1.0)), 1.0);
+    return;
+  }
+
   vec3 dx = dFdx(vWorldPos);
   vec3 dy = dFdy(vWorldPos);
   vec3 n = normalize(cross(dx, dy));
@@ -34,22 +49,57 @@ void main() {
   vec3 sunDir = normalize(vec3(0.48, 0.80, 0.36));
   float ndl = max(dot(n, sunDir), 0.0);
   float hemi = 0.5 + 0.5 * n.y;
-  float shade = 0.34 + 0.22 * hemi + 0.52 * ndl;
+  float dayShade = 0.34 + 0.22 * hemi + 0.52 * ndl;
 
-  if (ndl < 0.18) {
+  if (ndl < 0.18 && uNightMode < 0.5) {
     vec2 cell = mod(gl_FragCoord.xy, 6.0) - vec2(3.0);
     if (length(cell) < 1.35) {
-      shade *= 0.80;
+      dayShade *= 0.80;
     }
   }
 
-  vec3 lit = vColor * shade;
+  // Moonless Pitch-Night ambient + subtle cyan Biostasis cockpit instrument spill + 3D Floodlight spotlight cones!
+  vec3 nightLight = vec3(0.024, 0.030, 0.048) * (0.55 + 0.45 * hemi);
+  float cabDist = length(vWorldPos - uCabGlowPos);
+  float cabSpill = clamp(1.0 - cabDist / 2.6, 0.0, 1.0);
+  nightLight += vec3(0.05, 0.14, 0.18) * (cabSpill * cabSpill);
+
+  for (int i = 0; i < 8; i++) {
+    if (i >= uSpotCount) break;
+    vec3 toFrag = vWorldPos - uSpotPos[i].xyz;
+    float d = length(toFrag);
+    if (d > 0.05 && d < 68.0) {
+      vec3 L = toFrag / d;
+      float cone = dot(L, normalize(uSpotDir[i].xyz));
+      float outerCos = uSpotDir[i].w;
+      if (cone > outerCos) {
+        float spot = smoothstep(outerCos, min(0.985, outerCos + 0.17), cone);
+        float atten = 1.0 / (1.0 + 0.032 * d + 0.0018 * d * d);
+        float surf = max(dot(n, -L), 0.20); // keep flat road ahead readable at grazing headlight angles
+        nightLight += vec3(1.06, 0.96, 0.78) * (uSpotPos[i].w * spot * atten * surf * 1.85);
+      }
+    }
+  }
+
+  vec3 dayLit = vColor * dayShade;
+  vec3 nightLit = vColor * nightLight;
+  vec3 lit = mix(dayLit, nightLit, uNightMode);
+
   float dist = length(vWorldPos - uCamPos);
-  float fog = clamp((dist - 52.0) / 85.0, 0.0, 0.72);
-  vec3 skyCol = vec3(0.11, 0.13, 0.18);
+  float fog = clamp((dist - 52.0) / 85.0, 0.0, 0.78);
+  vec3 skyCol = mix(vec3(0.11, 0.13, 0.18), vec3(0.012, 0.015, 0.026), uNightMode);
   outColor = vec4(mix(lit, skyCol, fog), 1.0);
 }
 `;
+
+export const SWATCH_PALETTE = [
+  { name: 'RUST PUNK', rgb: [0.72, 0.32, 0.14] },
+  { name: 'HAZARD GOLD', rgb: [0.88, 0.68, 0.12] },
+  { name: 'OLIVE DRAB', rgb: [0.32, 0.41, 0.24] },
+  { name: 'BIO-CYAN', rgb: [0.14, 0.56, 0.68] },
+  { name: 'GUNMETAL', rgb: [0.35, 0.38, 0.44] },
+  { name: 'CRIMSON RIG', rgb: [0.68, 0.16, 0.18] },
+];
 
 export function mat4Perspective(fovRad, aspect, near, far) {
   const f = 1.0 / Math.tan(fovRad * 0.5);
@@ -129,14 +179,15 @@ function stressToColor(ratio) {
   const r = Math.max(0, ratio);
   if (r < 0.35) {
     const t = r / 0.35;
-    return [0.54 + 0.38 * t, 0.57 + 0.22 * t, 0.63 - 0.45 * t]; // steel -> warm gold
+    return [0.54 + 0.38 * t, 0.57 + 0.22 * t, 0.63 - 0.45 * t];
   }
   if (r < 0.72) {
     const t = (r - 0.35) / 0.37;
-    return [0.92 + 0.06 * t, 0.79 - 0.38 * t, 0.18 - 0.10 * t]; // gold -> furnace orange
+    return [0.92 + 0.06 * t, 0.79 - 0.38 * t, 0.18 - 0.10 * t];
   }
   const t = Math.min(1.0, (r - 0.72) / 0.28);
-  return [0.98, 0.41 - 0.28 * t, 0.08 + 0.10 * t]; // orange -> red-hot weld!
+  // Red-hot critical stress glows self-illuminated (>1.05) even in pitch night!
+  return [1.12, 0.38 - 0.24 * t, 0.08 + 0.08 * t];
 }
 
 class MeshBuilder {
@@ -189,6 +240,72 @@ class MeshBuilder {
     this.quad(p000, p001, p011, p010, col);
   }
 
+  // Sculpted 0.50m Wedge / Slope / Block solid mesh!
+  orientedShape(center, ax, ay, az, shape, col, sideSign = 1) {
+    if (!shape || shape === 'block') {
+      this.orientedBox(center, ax, ay, az, col);
+      return;
+    }
+    const p = (sx, sy, sz) => [
+      center[0] + ax[0] * sx + ay[0] * sy + az[0] * sz,
+      center[1] + ax[1] * sx + ay[1] * sy + az[1] * sz,
+      center[2] + ax[2] * sx + ay[2] * sy + az[2] * sz,
+    ];
+    if (shape === 'wedge_front') {
+      // Slopes down toward -Z (front nose ramp)
+      const bFL = p(-1, -1, -1), bFR = p(1, -1, -1), bBR = p(1, -1, 1), bBL = p(-1, -1, 1);
+      const tBL = p(-1, 1, 1), tBR = p(1, 1, 1);
+      this.quad(bFL, bFR, bBR, bBL, col); // bottom
+      this.quad(bBL, bBR, tBR, tBL, col); // back vertical
+      this.quad(bFL, tBL, tBR, bFR, col); // sloped hood face
+      this.tri(bFL, bBL, tBL, col);       // left cheek
+      this.tri(bFR, tBR, bBR, col);       // right cheek
+    } else if (shape === 'wedge_back') {
+      // Slopes down toward +Z (fastback tail)
+      const bFL = p(-1, -1, -1), bFR = p(1, -1, -1), bBR = p(1, -1, 1), bBL = p(-1, -1, 1);
+      const tFL = p(-1, 1, -1), tFR = p(1, 1, -1);
+      this.quad(bFL, bFR, bBR, bBL, col);
+      this.quad(bFR, bFL, tFL, tFR, col);
+      this.quad(tFL, bBL, bBR, tFR, col);
+      this.tri(bFL, bBL, tFL, col);
+      this.tri(bFR, tFR, bBR, col);
+    } else if (shape === 'slope_side') {
+      // Angled chine / fender sloping down toward outer +/-X side!
+      const outS = sideSign >= 0 ? 1 : -1;
+      const inS = -outS;
+      const bInF = p(inS, -1, -1), bInB = p(inS, -1, 1);
+      const bOutF = p(outS, -1, -1), bOutB = p(outS, -1, 1);
+      const tInF = p(inS, 1, -1), tInB = p(inS, 1, 1);
+      this.quad(bInF, bOutF, bOutB, bInB, col);
+      this.quad(bInF, bInB, tInB, tInF, col);
+      this.quad(tInF, tInB, bOutB, bOutF, col);
+      this.tri(bInF, tInF, bOutF, col);
+      this.tri(bInB, bOutB, tInB, col);
+    } else {
+      this.orientedBox(center, ax, ay, az, col);
+    }
+  }
+
+  wireBox(center, ax, ay, az, thickness, col) {
+    const p = (sx, sy, sz) => [
+      center[0] + ax[0] * sx + ay[0] * sy + az[0] * sz,
+      center[1] + ax[1] * sx + ay[1] * sy + az[1] * sz,
+      center[2] + ax[2] * sx + ay[2] * sy + az[2] * sz,
+    ];
+    const c = [
+      p(-1, -1, -1), p(1, -1, -1), p(1, 1, -1), p(-1, 1, -1),
+      p(-1, -1, 1),  p(1, -1, 1),  p(1, 1, 1),  p(-1, 1, 1),
+    ];
+    const edges = [
+      [0, 1], [1, 2], [2, 3], [3, 0],
+      [4, 5], [5, 6], [6, 7], [7, 4],
+      [0, 4], [1, 5], [2, 6], [3, 7],
+    ];
+    for (const [i, j] of edges) {
+      this.strut(c[i], c[j], thickness, col);
+    }
+  }
+
   strut(a, b, radius, col) {
     const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
     const len = Math.hypot(dx, dy, dz);
@@ -233,6 +350,17 @@ export class Renderer {
     this.prog = this.createProgram(VS_SRC, FS_SRC);
     this.uViewProj = gl.getUniformLocation(this.prog, 'uViewProj');
     this.uCamPos = gl.getUniformLocation(this.prog, 'uCamPos');
+    this.uNightMode = gl.getUniformLocation(this.prog, 'uNightMode');
+    this.uSpotCount = gl.getUniformLocation(this.prog, 'uSpotCount');
+    this.uSpotPos = gl.getUniformLocation(this.prog, 'uSpotPos[0]');
+    this.uSpotDir = gl.getUniformLocation(this.prog, 'uSpotDir[0]');
+    this.uCabGlowPos = gl.getUniformLocation(this.prog, 'uCabGlowPos');
+
+    this.nightMode = 0.0;
+    this.spotPosBuf = new Float32Array(32);
+    this.spotDirBuf = new Float32Array(32);
+    this.spotCount = 0;
+    this.cabGlowPos = [0, 1.3, 0];
 
     this.staticVao = gl.createVertexArray();
     this.staticVbo = gl.createBuffer();
@@ -240,7 +368,7 @@ export class Renderer {
 
     this.dynVao = gl.createVertexArray();
     this.dynVbo = gl.createBuffer();
-    this.dynBuilder = new MeshBuilder(98304);
+    this.dynBuilder = new MeshBuilder(131072);
 
     this.setupVao(this.staticVao, this.staticVbo);
     this.setupVao(this.dynVao, this.dynVbo);
@@ -304,8 +432,6 @@ export class Renderer {
       }
     }
 
-    // Subtle bolted floor anchor plates stay embedded in the concrete pad so when you rip out
-    // a 4.2m steel post, you can see its sheared anchor pad left behind on the bay floor!
     const anchorPlate = [0.30, 0.32, 0.37];
     for (const sx of [-5.6, 5.6]) {
       for (const sz of [-5.2, 5.2]) {
@@ -313,7 +439,6 @@ export class Renderer {
       }
     }
 
-    // 3D Standardized Proving-Ground Circuit Checkpoint Arches (wide shoulder pillars + numbered pip beacons, zero textures!)
     if (typeof sim.circuit_gates_json === 'function') {
       const gates = JSON.parse(sim.circuit_gates_json() || '[]');
       for (const g of gates) {
@@ -334,17 +459,16 @@ export class Renderer {
         mb.strut(postR, topR, 0.16, pillarCol);
         mb.strut(topL, topR, 0.20, archCol);
 
-        // Procedural station-number beacon pips (1..5 glowing gold cubes on top of the gantry!)
+        // Self-illuminating beacon pips (>1.05) so checkpoint arches gleam faintly across the dark proving circuit!
         if (g.station_num >= 1 && g.station_num <= 5) {
           const n = g.station_num;
           for (let k = 0; k < n; k++) {
             const off = (k - (n - 1) * 0.5) * 0.85;
             const px = gx + rx[0] * off;
             const pz = gz + rx[2] * off;
-            mb.orientedBox([px, gy + 5.12, pz], [0.22, 0, 0], [0, 0.22, 0], [0, 0, 0.22], [0.98, 0.82, 0.15]);
+            mb.orientedBox([px, gy + 5.12, pz], [0.22, 0, 0], [0, 0.22, 0], [0, 0, 0.22], [1.18, 0.92, 0.22]);
           }
         } else if (g.station_num === 6) {
-          // Checkered finish header blocks
           for (let s = -4; s <= 4; s += 2) {
             const px = gx + rx[0] * (s * 1.15);
             const pz = gz + rx[2] * (s * 1.15);
@@ -364,21 +488,24 @@ export class Renderer {
     const mb = this.dynBuilder;
     mb.reset();
 
+    this.nightMode = uiState.nightMode ? 1.0 : 0.0;
+    this.cabGlowPos = chassisToWorld(snap, snap.cab_center_local);
+    this.collectVehicleSpotlights(snap, uiState);
+
     const inBuild = uiState.mode === 'build';
     const insideCab = uiState.insideCab;
 
     if (inBuild) {
       const lineCol = [0.28, 0.33, 0.42];
-      for (let g = -3.0; g <= 3.001; g += 0.5) {
-        mb.strut([g, 0.015, -3.5], [g, 0.015, 3.5], 0.009, lineCol);
-        mb.strut([-3.5, 0.015, g], [3.5, 0.015, g], 0.009, lineCol);
+      for (let g = -3.5; g <= 3.501; g += 0.5) {
+        mb.strut([g, 0.015, -4.0], [g, 0.015, 4.0], 0.008, lineCol);
+        mb.strut([-4.0, 0.015, g], [4.0, 0.015, g], 0.008, lineCol);
       }
       if (snap.blueprint.symmetry_x) {
-        mb.strut([0, 0.022, -3.8], [0, 0.022, 3.8], 0.016, [0.95, 0.78, 0.15]);
+        mb.strut([0, 0.022, -4.2], [0, 0.022, 4.2], 0.016, [1.15, 0.88, 0.18]);
       }
     }
 
-    // Destructible Rapier3D 4-Post Service Bay Gantry & Smashable Proving-Yard Bollards
     this.emitWorldProps(mb, snap);
 
     const fullXform = (localPt) => chassisToWorld(snap, localPt);
@@ -395,6 +522,68 @@ export class Renderer {
     this.dynCount = mb.len / 6;
   }
 
+  collectVehicleSpotlights(snap, uiState) {
+    const bp = snap.blueprint;
+    const nodeMap = new Map();
+    const connMap = new Map();
+    if (snap.deformed_nodes && snap.deformed_nodes.length > 0) {
+      for (const [id, pos, conn] of snap.deformed_nodes) {
+        nodeMap.set(id, pos);
+        connMap.set(id, conn);
+      }
+    } else {
+      for (const n of bp.nodes) {
+        nodeMap.set(n.id, n.pos);
+        connMap.set(n.id, true);
+      }
+    }
+
+    const eff = snap.summary?.power_efficiency ?? 1.0;
+    const hasMotor = (snap.summary?.motor_count ?? 1) > 0;
+    const basePower = hasMotor ? Math.max(0.30, eff) : 0.35;
+    let count = 0;
+
+    // In Service Bay Build mode during Pitch Night, keep one soft overhead bay worklamp on so you can still sculpt!
+    if (uiState.mode === 'build' && uiState.nightMode) {
+      this.spotPosBuf[0] = 0.0;
+      this.spotPosBuf[1] = 4.1;
+      this.spotPosBuf[2] = 0.0;
+      this.spotPosBuf[3] = 0.55;
+      this.spotDirBuf[0] = 0.0;
+      this.spotDirBuf[1] = -1.0;
+      this.spotDirBuf[2] = 0.0;
+      this.spotDirBuf[3] = 0.52;
+      count = 1;
+    }
+
+    for (const m of bp.mounts) {
+      if (m.kind !== 'floodlight' || count >= 8) continue;
+      if (connMap.get(m.node_id) === false) continue;
+      const np = nodeMap.get(m.node_id);
+      if (!np) continue;
+      const off = m.offset_override || [0, 0.14, 0];
+      const lp = [np[0] + off[0], np[1] + off[1], np[2] + off[2] - 0.12];
+      const wp = chassisToWorld(snap, lp);
+      // Aim slightly outward if side-mounted and slightly downward (-0.16 Y, -0.98 Z) onto terrain ahead
+      const splayX = Math.max(-0.22, Math.min(0.22, lp[0] * 0.12));
+      const faceRear = lp[2] > 1.35 ? 1.0 : -1.0;
+      const dirWorld = quatRotate(snap.rot, [splayX, -0.15, faceRear * 0.98]);
+
+      const base = count * 4;
+      this.spotPosBuf[base] = wp[0];
+      this.spotPosBuf[base + 1] = wp[1];
+      this.spotPosBuf[base + 2] = wp[2];
+      this.spotPosBuf[base + 3] = 1.15 * basePower;
+
+      this.spotDirBuf[base] = dirWorld[0];
+      this.spotDirBuf[base + 1] = dirWorld[1];
+      this.spotDirBuf[base + 2] = dirWorld[2];
+      this.spotDirBuf[base + 3] = 0.74; // wide ~84 deg flood cone!
+      count++;
+    }
+    this.spotCount = count;
+  }
+
   emitWorldProps(mb, snap) {
     if (!snap.props || snap.props.length === 0) return;
 
@@ -404,7 +593,7 @@ export class Renderer {
     const hazard = [0.92, 0.72, 0.10];
     const stripeDark = [0.15, 0.16, 0.19];
     const whiteSteel = [0.85, 0.88, 0.92];
-    const shearedTip = [0.92, 0.24, 0.16];
+    const shearedTip = [1.10, 0.26, 0.16];
 
     for (const p of snap.props) {
       const [cx, cy, cz] = p.pos;
@@ -421,33 +610,13 @@ export class Renderer {
 
       if (p.kind === 'gantry_post') {
         mb.orientedBox(p.pos, ax, ay, az, p.broken ? shearedRust : rust);
-        // Base & cap steel flange collars (glow red-orange at sheared bolt face when ripped free!)
         const flangeCol = p.broken ? shearedTip : darkIron;
-        mb.orientedBox(
-          xform(0, -hy + 0.045, 0),
-          rot([hx * 1.24, 0, 0]),
-          rot([0, 0.045, 0]),
-          rot([0, 0, hz * 1.24]),
-          flangeCol
-        );
-        mb.orientedBox(
-          xform(0, hy - 0.045, 0),
-          rot([hx * 1.20, 0, 0]),
-          rot([0, 0.045, 0]),
-          rot([0, 0, hz * 1.20]),
-          darkIron
-        );
+        mb.orientedBox(xform(0, -hy + 0.045, 0), rot([hx * 1.24, 0, 0]), rot([0, 0.045, 0]), rot([0, 0, hz * 1.24]), flangeCol);
+        mb.orientedBox(xform(0, hy - 0.045, 0), rot([hx * 1.20, 0, 0]), rot([0, 0.045, 0]), rot([0, 0, hz * 1.20]), darkIron);
       } else if (p.kind === 'hazard_beam') {
         mb.orientedBox(p.pos, ax, ay, az, hazard);
-        // Procedural flat-shaded black hazard bands along the 11.6m front lintel (zero textures!)
         for (let s = -4; s <= 4; s += 2) {
-          mb.orientedBox(
-            xform(s * 1.12, 0, 0),
-            rot([0.42, 0, 0]),
-            rot([0, hy * 1.04, 0]),
-            rot([0, 0, hz * 1.04]),
-            stripeDark
-          );
+          mb.orientedBox(xform(s * 1.12, 0, 0), rot([0.42, 0, 0]), rot([0, hy * 1.04, 0]), rot([0, 0, hz * 1.04]), stripeDark);
         }
       } else if (p.kind === 'gantry_beam') {
         mb.orientedBox(p.pos, ax, ay, az, p.broken ? shearedRust : rust);
@@ -460,7 +629,6 @@ export class Renderer {
           mb.orientedBox(xform(0, 0, hz - 0.10), rot([hx * 1.12, 0, 0]), rot([0, hy * 1.12, 0]), rot([0, 0, 0.10]), endCol);
         }
       } else if (p.kind === 'chicane_cone') {
-        // High-visibility safety-orange ISO Moose-Test cone + white reflective collar
         const coneOrange = [0.98, 0.38, 0.07];
         mb.orientedBox(xform(0, -hy + 0.04, 0), rot([hx * 1.35, 0, 0]), rot([0, 0.04, 0]), rot([0, 0, hz * 1.35]), stripeDark);
         mb.orientedBox(p.pos, ax, ay, az, coneOrange);
@@ -474,23 +642,16 @@ export class Renderer {
           }
         }
       } else {
-        // Bollards (white steel or hazard gold with dark reflector band near top)
         const baseCol = p.kind === 'hazard_bollard' ? hazard : whiteSteel;
         mb.orientedBox(p.pos, ax, ay, az, baseCol);
-        mb.orientedBox(
-          xform(0, hy * 0.58, 0),
-          rot([hx * 1.06, 0, 0]),
-          rot([0, 0.08, 0]),
-          rot([0, 0, hz * 1.06]),
-          stripeDark
-        );
+        mb.orientedBox(xform(0, hy * 0.58, 0), rot([hx * 1.06, 0, 0]), rot([0, 0.08, 0]), rot([0, 0, hz * 1.06]), stripeDark);
       }
     }
   }
 
   emitVehicle(mb, snap, xformPt, rotVec, scale, hideExteriorCab, showHandles, uiState) {
     const bp = snap.blueprint;
-    // Use LIVE 3D deformed node coordinates (rest + plastic bend + elastic bounce!)
+    const grid = bp.grid_spec;
     const nodeMap = new Map();
     const connectedMap = new Map();
     if (snap.deformed_nodes && snap.deformed_nodes.length > 0) {
@@ -510,71 +671,323 @@ export class Renderer {
       for (const st of snap.struts) strutTelemMap.set(st.strut_id, st);
     }
 
-    // 1. Frame Struts with Live Fiber-Stress Heat-Glow & Broken Weld Stubs!
+    // 1. Exposed 3D Steel Spaceframe Struts with Live Fiber-Stress Heat-Glow & Broken Weld Stubs!
     for (const s of bp.struts) {
       const pa = nodeMap.get(s.a), pb = nodeMap.get(s.b);
       if (!pa || !pb) continue;
       const st = strutTelemMap.get(s.id);
       if (st && st.broken) {
-        // Render snapped weld: two short jagged stubs with glowing red fractured tips!
         const stubA = [pa[0] + (pb[0] - pa[0]) * 0.28, pa[1] + (pb[1] - pa[1]) * 0.28 - 0.04, pa[2] + (pb[2] - pa[2]) * 0.28];
         const stubB = [pb[0] + (pa[0] - pb[0]) * 0.28, pb[1] + (pa[1] - pb[1]) * 0.28 - 0.04, pb[2] + (pa[2] - pb[2]) * 0.28];
-        mb.strut(xformPt(pa), xformPt(stubA), 0.050 * scale, [0.88, 0.18, 0.16]);
-        mb.strut(xformPt(pb), xformPt(stubB), 0.050 * scale, [0.88, 0.18, 0.16]);
+        mb.strut(xformPt(pa), xformPt(stubA), 0.050 * scale, [1.10, 0.18, 0.16]);
+        mb.strut(xformPt(pb), xformPt(stubB), 0.050 * scale, [1.10, 0.18, 0.16]);
       } else {
         const col = st ? stressToColor(st.stress_ratio) : [0.54, 0.57, 0.63];
-        mb.strut(xformPt(pa), xformPt(pb), 0.052 * scale, col);
+        mb.strut(xformPt(pa), xformPt(pb), 0.048 * scale, col);
       }
     }
 
-    if (showHandles && uiState.previewExtrude) {
-      const { fromPos, toPos } = uiState.previewExtrude;
-      mb.strut(xformPt(fromPos), xformPt(toPos), 0.045 * scale, [0.98, 0.80, 0.15]);
+    // 1b. Sculpted Grid Volume:
+    // - BareSkeleton: subtle cyan wireframe cell cage ONLY in Build mode (100% pure exposed skeleton in Drive!)
+    // - SheetSkin / HeavyArmor: painted low-poly punk-scrap body shell with auto-carved wheel arches!
+    const swatchRgb = SWATCH_PALETTE[(grid?.paint_swatch || 0) % SWATCH_PALETTE.length].rgb;
+    if (grid && grid.cells) {
+      const clearanceKeys = new Set((grid.clearance_cells || []).map((c) => `${c[0]},${c[1]},${c[2]}`));
+      const plating = grid.plating || 'bare_skeleton';
+
+      if (plating === 'bare_skeleton') {
+        if (showHandles && (uiState.tool === 'sculpt' || uiState.tool === 'strip' || uiState.tool === 'gear' || uiState.tool === 'wheel' || uiState.tool === 'engine')) {
+          const wireCol = [0.22, 0.52, 0.66];
+          for (const c of grid.cells) {
+            const lp = [c.pos[0] * 0.5, 0.75 + c.pos[1] * 0.5, c.pos[2] * 0.5];
+            mb.wireBox(
+              xformPt(lp),
+              rotVec([0.246 * scale, 0, 0]),
+              rotVec([0, 0.246 * scale, 0]),
+              rotVec([0, 0, 0.246 * scale]),
+              0.006 * scale,
+              wireCol
+            );
+          }
+        }
+      } else {
+        const isHeavy = plating === 'heavy_armor';
+        const baseShell = isHeavy
+          ? [swatchRgb[0] * 0.78, swatchRgb[1] * 0.78, swatchRgb[2] * 0.80]
+          : swatchRgb;
+        const rivetCol = [0.18, 0.20, 0.24];
+        const cabKey0 = `${grid.cab_cell[0]},${grid.cab_cell[1]},${grid.cab_cell[2]}`;
+        const cabKey1 = `${grid.cab_cell[0]},${grid.cab_cell[1] + 1},${grid.cab_cell[2]}`;
+
+        for (const c of grid.cells) {
+          const key = `${c.pos[0]},${c.pos[1]},${c.pos[2]}`;
+          if (key === cabKey0 || key === cabKey1) continue;
+          const isCarved = clearanceKeys.has(key);
+          const lp = [c.pos[0] * 0.5, 0.75 + c.pos[1] * 0.5, c.pos[2] * 0.5];
+          if (isCarved) {
+            // Auto-solved flared upper fender arch leaving open wheel-well clearance below!
+            const archPos = [lp[0], lp[1] + 0.19, lp[2]];
+            mb.orientedBox(
+              xformPt(archPos),
+              rotVec([0.26 * scale, 0, 0]),
+              rotVec([0, 0.05 * scale, 0]),
+              rotVec([0, 0, 0.25 * scale]),
+              baseShell
+            );
+            continue;
+          }
+          const h = (isHeavy ? 0.252 : 0.242) * scale;
+          mb.orientedShape(
+            xformPt(lp),
+            rotVec([h, 0, 0]),
+            rotVec([0, h, 0]),
+            rotVec([0, 0, h]),
+            c.shape,
+            baseShell,
+            c.pos[0] >= 0 ? 1 : -1
+          );
+          if (isHeavy) {
+            mb.wireBox(
+              xformPt(lp),
+              rotVec([h * 1.01, 0, 0]),
+              rotVec([0, h * 1.01, 0]),
+              rotVec([0, 0, h * 1.01]),
+              0.011 * scale,
+              rivetCol
+            );
+          }
+        }
+      }
     }
 
-    if (showHandles) {
+    // Hover Sculpt / Placement Preview Ghost in Build Mode!
+    if (showHandles && uiState.hoverGhost) {
+      const hg = uiState.hoverGhost;
+      if (hg.kind === 'cell') {
+        const lp = [hg.cell[0] * 0.5, 0.75 + hg.cell[1] * 0.5, hg.cell[2] * 0.5];
+        const ghostCol = hg.carve ? [1.25, 0.28, 0.25] : [0.25, 1.20, 0.95];
+        mb.wireBox(
+          xformPt(lp),
+          rotVec([0.252 * scale, 0, 0]),
+          rotVec([0, 0.252 * scale, 0]),
+          rotVec([0, 0, 0.252 * scale]),
+          0.016 * scale,
+          ghostCol
+        );
+      } else if (hg.kind === 'point') {
+        const r = 0.09 * scale;
+        mb.orientedBox(xformPt(hg.pos), rotVec([r, 0, 0]), rotVec([0, r, 0]), rotVec([0, 0, r]), [1.20, 0.95, 0.20]);
+      }
+    }
+
+    if (showHandles && uiState.showRawNodes) {
+      if (uiState.previewExtrude) {
+        const { fromPos, toPos } = uiState.previewExtrude;
+        mb.strut(xformPt(fromPos), xformPt(toPos), 0.045 * scale, [1.10, 0.85, 0.15]);
+      }
       for (const n of bp.nodes) {
         const pos = nodeMap.get(n.id) || n.pos;
         const conn = connectedMap.get(n.id) !== false;
         const isSel = uiState.selectedNodeId === n.id || uiState.hoverNodeId === n.id;
-        const col = !conn ? [0.85, 0.20, 0.20] : (isSel ? [0.15, 0.92, 0.98] : [0.95, 0.76, 0.12]);
-        const r = (isSel ? 0.095 : 0.072) * scale;
+        const col = !conn ? [0.85, 0.20, 0.20] : (isSel ? [0.15, 1.15, 1.20] : [0.95, 0.76, 0.12]);
+        const r = (isSel ? 0.092 : 0.068) * scale;
         mb.orientedBox(xformPt(pos), rotVec([r, 0, 0]), rotVec([0, r, 0]), rotVec([0, 0, r]), col);
       }
     }
 
-    // 2. Mounted Organs (Cab, Motors, 200kg Slabs) riding on deformed frame nodes!
+    // 2. Mounted Organs (Biostasis Cab, Volumetric L*W*H Engines, Armor Panels, Floodlights, RadarCams, Winches)
     const motorPosMap = new Map();
+    const pwrEff = Math.max(0.35, snap.summary?.power_efficiency ?? 1.0);
+    const hasRadarCam = bp.mounts.some((m) => m.kind === 'radar_cam');
+    const visPct = snap.summary?.visibility_pct ?? 100.0;
+
     for (const m of bp.mounts) {
       const np = nodeMap.get(m.node_id);
       if (!np) continue;
+      const off = m.offset_override || null;
+
       if (m.kind === 'cab') {
         const cabCenter = snap.cab_center_local;
+        const isArmoredCab = (grid?.plating === 'heavy_armor') || visPct < 78.0;
         if (hideExteriorCab) {
-          this.emitSealedCabFrame(mb, cabCenter, xformPt, rotVec, scale, uiState.steerVisual || 0);
+          this.emitSealedCabFrame(
+            mb,
+            cabCenter,
+            xformPt,
+            rotVec,
+            scale,
+            uiState.steerVisual || 0,
+            visPct,
+            hasRadarCam,
+            snap
+          );
         } else {
           const wc = xformPt(cabCenter);
-          mb.orientedBox(wc, rotVec([0.62 * scale, 0, 0]), rotVec([0, 0.56 * scale, 0]), rotVec([0, 0, 0.66 * scale]), [0.16, 0.42, 0.78]);
-          const visor = xformPt([cabCenter[0], cabCenter[1] + 0.16, cabCenter[2] - 0.52]);
-          mb.orientedBox(visor, rotVec([0.48 * scale, 0, 0]), rotVec([0, 0.20 * scale, 0]), rotVec([0, 0, 0.17 * scale]), [0.98, 0.82, 0.18]);
+          const cabCol = isArmoredCab ? [0.24, 0.27, 0.32] : [0.16, 0.42, 0.78];
+          mb.orientedBox(wc, rotVec([0.62 * scale, 0, 0]), rotVec([0, 0.56 * scale, 0]), rotVec([0, 0, 0.66 * scale]), cabCol);
+          const visorH = isArmoredCab ? 0.075 : 0.20;
+          const visor = xformPt([cabCenter[0], cabCenter[1] + 0.16, cabCenter[2] - 0.53]);
+          mb.orientedBox(visor, rotVec([0.48 * scale, 0, 0]), rotVec([0, visorH * scale, 0]), rotVec([0, 0, 0.17 * scale]), [1.10, 0.88, 0.20]);
           const tank = xformPt([cabCenter[0], cabCenter[1] + 0.05, cabCenter[2] + 0.68]);
-          mb.orientedBox(tank, rotVec([0.28 * scale, 0, 0]), rotVec([0, 0.42 * scale, 0]), rotVec([0, 0, 0.14 * scale]), [0.12, 0.82, 0.86]);
+          mb.orientedBox(tank, rotVec([0.28 * scale, 0, 0]), rotVec([0, 0.42 * scale, 0]), rotVec([0, 0, 0.14 * scale]), [0.16, 1.12, 1.16]);
         }
       } else if (m.kind === 'motor') {
-        const lp = [np[0], np[1] + 0.24, np[2]];
+        const dims = m.dims_override || [0.65, 0.55, 0.75];
+        const mOff = off || [0, 0.24, 0];
+        const lp = [np[0] + mOff[0], np[1] + mOff[1], np[2] + mOff[2]];
         motorPosMap.set(m.id, lp);
-        const isPending = uiState.pendingMotorId === m.id;
-        const col = isPending ? [0.35, 1.0, 0.65] : [0.16, 0.72, 0.34];
-        mb.orientedBox(xformPt(lp), rotVec([0.32 * scale, 0, 0]), rotVec([0, 0.27 * scale, 0]), rotVec([0, 0, 0.37 * scale]), col);
-        mb.strut(xformPt([lp[0] - 0.18, lp[1] + 0.15, lp[2]]), xformPt([lp[0] - 0.28, lp[1] + 0.52, lp[2] + 0.10]), 0.045 * scale, [0.85, 0.48, 0.16]);
-        mb.strut(xformPt([lp[0] + 0.18, lp[1] + 0.15, lp[2]]), xformPt([lp[0] + 0.28, lp[1] + 0.52, lp[2] + 0.10]), 0.045 * scale, [0.85, 0.48, 0.16]);
+        const hx = dims[0] * 0.5 * scale;
+        const hy = dims[1] * 0.5 * scale;
+        const hz = dims[2] * 0.5 * scale;
+        const isSelected = uiState.selectedMotorMountId === m.id;
+        const blockCol = isSelected ? [0.26, 0.92, 0.48] : [0.16, 0.68, 0.32];
+
+        // Core engine block
+        mb.orientedBox(xformPt(lp), rotVec([hx, 0, 0]), rotVec([0, hy * 0.82, 0]), rotVec([0, 0, hz]), blockCol);
+
+        // Angled V-bank cylinder heads & copper exhaust headers scaling with volumetric L & W!
+        const banks = Math.max(1, Math.min(4, Math.round(dims[2] / 0.44)));
+        for (let b = 0; b < banks; b++) {
+          const bz = lp[2] + ((b + 0.5) / banks - 0.5) * dims[2] * 0.78;
+          for (const side of [-1, 1]) {
+            const headPos = [lp[0] + side * dims[0] * 0.34, lp[1] + dims[1] * 0.32, bz];
+            mb.orientedBox(
+              xformPt(headPos),
+              rotVec([0.11 * scale, 0, 0]),
+              rotVec([0, 0.10 * scale, 0]),
+              rotVec([0, 0, (dims[2] / banks) * 0.34 * scale]),
+              [0.68, 0.72, 0.78]
+            );
+            mb.strut(
+              xformPt([lp[0] + side * dims[0] * 0.36, lp[1] + dims[1] * 0.24, bz]),
+              xformPt([lp[0] + side * (dims[0] * 0.54 + 0.10), lp[1] + dims[1] * 0.64, bz + 0.08]),
+              0.036 * scale,
+              [0.86, 0.48, 0.16]
+            );
+          }
+        }
+
+        // Big volumetric engines (H >= 0.75m or W*L >= 1.1) sprout a ribbed chrome supercharger blower + red scoop!
+        if (dims[1] >= 0.72 || dims[0] * dims[2] >= 0.80) {
+          const blowerPos = [lp[0], lp[1] + dims[1] * 0.54, lp[2] - dims[2] * 0.05];
+          mb.orientedBox(
+            xformPt(blowerPos),
+            rotVec([hx * 0.52, 0, 0]),
+            rotVec([0, 0.12 * scale, 0]),
+            rotVec([0, 0, hz * 0.62]),
+            [0.80, 0.83, 0.88]
+          );
+          const scoopPos = [blowerPos[0], blowerPos[1] + 0.14, blowerPos[2] - 0.08];
+          mb.orientedBox(
+            xformPt(scoopPos),
+            rotVec([hx * 0.44, 0, 0]),
+            rotVec([0, 0.07 * scale, 0]),
+            rotVec([0, 0, 0.16 * scale]),
+            [0.92, 0.18, 0.16]
+          );
+        }
+
+        if (showHandles && isSelected) {
+          mb.wireBox(
+            xformPt(lp),
+            rotVec([hx + 0.05, 0, 0]),
+            rotVec([0, hy + 0.05, 0]),
+            rotVec([0, 0, hz + 0.05]),
+            0.015 * scale,
+            [0.35, 1.25, 0.65]
+          );
+        }
       } else if (m.kind === 'weight') {
-        const lp = [np[0], np[1] + 0.20, np[2]];
+        const mOff = off || [0, 0.20, 0];
+        const lp = [np[0] + mOff[0], np[1] + mOff[1], np[2] + mOff[2]];
         mb.orientedBox(xformPt(lp), rotVec([0.30 * scale, 0, 0]), rotVec([0, 0.20 * scale, 0]), rotVec([0, 0, 0.30 * scale]), [0.94, 0.42, 0.10]);
+      } else if (m.kind === 'armor' && !grid) {
+        // Legacy preset perimeter armor plates
+        const mOff = off || [0, 0.10, 0];
+        const dims = m.dims_override || [0.50, 0.40, 0.50];
+        const lp = [np[0] + mOff[0], np[1] + mOff[1], np[2] + mOff[2]];
+        mb.orientedBox(
+          xformPt(lp),
+          rotVec([dims[0] * 0.5 * scale, 0, 0]),
+          rotVec([0, dims[1] * 0.5 * scale, 0]),
+          rotVec([0, 0, dims[2] * 0.5 * scale]),
+          [0.36, 0.39, 0.45]
+        );
+      } else if (m.kind === 'floodlight') {
+        const mOff = off || [0, 0.14, 0];
+        const lp = [np[0] + mOff[0], np[1] + mOff[1], np[2] + mOff[2]];
+        const faceZ = lp[2] > 1.35 ? 1 : -1;
+        mb.strut(xformPt(np), xformPt(lp), 0.022 * scale, [0.28, 0.31, 0.37]);
+        mb.orientedBox(
+          xformPt(lp),
+          rotVec([0.13 * scale, 0, 0]),
+          rotVec([0, 0.10 * scale, 0]),
+          rotVec([0, 0, 0.11 * scale]),
+          [0.20, 0.22, 0.27]
+        );
+        // Glowing self-illuminated halogen lens (dims visibly during alternator brownout!)
+        const glow = 0.70 + 0.75 * pwrEff;
+        mb.orientedBox(
+          xformPt([lp[0], lp[1], lp[2] + faceZ * 0.11]),
+          rotVec([0.105 * scale, 0, 0]),
+          rotVec([0, 0.075 * scale, 0]),
+          rotVec([0, 0, 0.02 * scale]),
+          [glow * 1.05, glow * 0.98, glow * 0.72]
+        );
+      } else if (m.kind === 'radar_cam') {
+        const mOff = off || [0, 0.22, 0];
+        const lp = [np[0] + mOff[0], np[1] + mOff[1], np[2] + mOff[2]];
+        mb.strut(xformPt(np), xformPt(lp), 0.026 * scale, [0.30, 0.34, 0.40]);
+        mb.orientedBox(
+          xformPt(lp),
+          rotVec([0.14 * scale, 0, 0]),
+          rotVec([0, 0.11 * scale, 0]),
+          rotVec([0, 0, 0.14 * scale]),
+          [0.24, 0.28, 0.34]
+        );
+        // Thermal camera optic + spinning top radar bar!
+        mb.orientedBox(
+          xformPt([lp[0], lp[1] - 0.02, lp[2] - 0.15]),
+          rotVec([0.055 * scale, 0, 0]),
+          rotVec([0, 0.055 * scale, 0]),
+          rotVec([0, 0, 0.03 * scale]),
+          [0.20, 1.25 * pwrEff, 0.55]
+        );
+        const spinA = (snap.tick || 0) * 0.08 * pwrEff;
+        const barDx = Math.cos(spinA) * 0.22 * scale;
+        const barDz = Math.sin(spinA) * 0.22 * scale;
+        mb.strut(
+          xformPt([lp[0] - barDx, lp[1] + 0.15, lp[2] - barDz]),
+          xformPt([lp[0] + barDx, lp[1] + 0.15, lp[2] + barDz]),
+          0.026 * scale,
+          [0.92, 0.76, 0.16]
+        );
+      } else if (m.kind === 'winch') {
+        const mOff = off || [0, 0.08, 0];
+        const lp = [np[0] + mOff[0], np[1] + mOff[1], np[2] + mOff[2]];
+        const faceZ = lp[2] > 0.5 ? 1 : -1;
+        mb.strut(xformPt(np), xformPt(lp), 0.032 * scale, [0.32, 0.35, 0.42]);
+        // Fairlead cradle + copper cable spool + orange tow hook!
+        mb.orientedBox(
+          xformPt(lp),
+          rotVec([0.23 * scale, 0, 0]),
+          rotVec([0, 0.12 * scale, 0]),
+          rotVec([0, 0, 0.14 * scale]),
+          [0.22, 0.25, 0.30]
+        );
+        mb.orientedBox(
+          xformPt([lp[0], lp[1] + 0.02, lp[2]]),
+          rotVec([0.15 * scale, 0, 0]),
+          rotVec([0, 0.10 * scale, 0]),
+          rotVec([0, 0, 0.10 * scale]),
+          [0.72, 0.48, 0.24]
+        );
+        const hookTip = [lp[0], lp[1] - 0.02, lp[2] + faceZ * 0.24];
+        mb.strut(xformPt(lp), xformPt(hookTip), 0.025 * scale, [0.98, 0.44, 0.10]);
       }
     }
 
-    // 3. 3D Rounded-Shoulder Torus/Cylinder Wheels + 3 Distinct Suspension Linkages!
+    // 3. Continuous Resizable 3D Wheels + Auto-Solved Double-Wishbone / Trailing-Arm / Live-Axle Linkages!
     const wheelTelemMap = new Map();
     for (const wt of snap.wheels) wheelTelemMap.set(wt.wheel_id, wt);
     const wheelHubLocalMap = new Map();
@@ -584,9 +997,14 @@ export class Renderer {
       const np = nodeMap.get(w.node_id);
       if (!np) continue;
       const wt = wheelTelemMap.get(w.id);
-      const radius = w.size === 'small' ? 0.28 : (w.size === 'monster' ? 0.70 : 0.42);
-      const width = w.size === 'small' ? 0.22 : (w.size === 'monster' ? 0.54 : 0.32);
-      const rest = w.size === 'small' ? 0.34 : (w.size === 'monster' ? 0.62 : 0.46);
+      const radius = w.custom_radius_m ?? (w.size === 'small' ? 0.28 : (w.size === 'monster' ? 0.70 : 0.42));
+      const width = w.custom_width_m ?? (w.size === 'small' ? 0.22 : (w.size === 'monster' ? 0.54 : 0.32));
+      const rest = w.custom_radius_m != null
+        ? Math.max(0.26, Math.min(0.78, 0.14 + 0.72 * radius))
+        : (w.size === 'small' ? 0.34 : (w.size === 'monster' ? 0.62 : 0.46));
+      const latOff = w.hub_lateral_offset_m || 0;
+      const mountX = np[0] + latOff;
+
       const comp = wt ? wt.compression_m : rest * 0.25;
       const squish = wt ? (wt.tire_squish_m || 0) : 0;
       const camberRad = wt ? ((wt.camber_deg || 0) * Math.PI) / 180 : 0;
@@ -596,36 +1014,61 @@ export class Renderer {
       const tireKind = w.tire || 'pneumatic';
 
       const trailZ = susp === 'trailing_arm' ? (0.85 - Math.sqrt(Math.max(0.05, 0.85 * 0.85 - comp * comp))) : 0;
-      const hubLocal = [np[0], np[1] - (rest - comp) + squish * 0.5, np[2] + trailZ];
-      wheelHubLocalMap.set(w.id, { hubLocal, radius, width, nodePos: np, susp });
+      const hubLocal = [mountX, np[1] - (rest - comp) + squish * 0.5, np[2] + trailZ];
+      wheelHubLocalMap.set(w.id, { hubLocal, radius, width, nodePos: np, mountX, susp });
 
-      // Render suspension linkage geometry according to `Coilover`, `TrailingArm`, or `LiveAxle`!
+      // Procedural Double-Wishbone Upper & Lower A-Arms when wheel hub is offset laterally from inner chassis truss!
+      const signX = mountX >= 0 ? 1 : -1;
+      const knuckleX = hubLocal[0] - signX * Math.min(width * 0.34, Math.abs(latOff) * 0.45);
+      if (Math.abs(latOff) > 0.12 && susp !== 'live_axle') {
+        const armCol = [0.38, 0.42, 0.49];
+        const lowF = [np[0], np[1] - 0.10, np[2] - 0.18];
+        const lowB = [np[0], np[1] - 0.10, np[2] + 0.18];
+        const knLow = [knuckleX, hubLocal[1] - 0.08, hubLocal[2]];
+        mb.strut(xformPt(lowF), xformPt(knLow), 0.022 * scale, armCol);
+        mb.strut(xformPt(lowB), xformPt(knLow), 0.022 * scale, armCol);
+
+        const upF = [np[0], np[1] + 0.08, np[2] - 0.14];
+        const upB = [np[0], np[1] + 0.08, np[2] + 0.14];
+        const knUp = [knuckleX, hubLocal[1] + 0.09, hubLocal[2]];
+        mb.strut(xformPt(upF), xformPt(knUp), 0.019 * scale, armCol);
+        mb.strut(xformPt(upB), xformPt(knUp), 0.019 * scale, armCol);
+      }
+
       if (susp === 'trailing_arm') {
-        const pivot = [np[0], np[1] - 0.08, np[2] - 0.62];
-        mb.strut(xformPt(pivot), xformPt(hubLocal), 0.036 * scale, [0.95, 0.50, 0.14]);
-        mb.strut(xformPt(np), xformPt(hubLocal), 0.024 * scale, [0.96, 0.82, 0.16]);
+        const pivot = [np[0] + latOff * 0.35, np[1] - 0.08, np[2] - 0.64];
+        mb.strut(xformPt(pivot), xformPt([knuckleX, hubLocal[1], hubLocal[2]]), 0.034 * scale, [0.95, 0.50, 0.14]);
+        mb.strut(xformPt([np[0], np[1] + 0.14, np[2]]), xformPt([knuckleX, hubLocal[1], hubLocal[2]]), 0.024 * scale, [0.96, 0.82, 0.16]);
       } else {
         const springCol = susp === 'live_axle' ? [0.92, 0.28, 0.28] : [0.22, 0.74, 0.96];
+        const topShock = [np[0] + latOff * 0.18, np[1] + 0.12, np[2]];
+        const botShock = [knuckleX, hubLocal[1] - 0.02, hubLocal[2]];
         const springSegs = 5;
-        let prevS = xformPt(np);
+        let prevS = xformPt(topShock);
         for (let i = 1; i <= springSegs; i++) {
           const t = i / springSegs;
-          const zig = (i < springSegs) ? ((i % 2 === 0 ? 1 : -1) * 0.075) : 0;
-          const pt = xformPt([np[0] + zig, np[1] + (hubLocal[1] - np[1]) * t, np[2]]);
-          mb.strut(prevS, pt, 0.026 * scale, springCol);
+          const zig = (i < springSegs) ? ((i % 2 === 0 ? 1 : -1) * 0.055) : 0;
+          const pt = xformPt([
+            topShock[0] + (botShock[0] - topShock[0]) * t,
+            topShock[1] + (botShock[1] - topShock[1]) * t,
+            topShock[2] + (botShock[2] - topShock[2]) * t + zig,
+          ]);
+          mb.strut(prevS, pt, 0.024 * scale, springCol);
           prevS = pt;
         }
-        if (susp === 'live_axle' && np[0] < -0.1) {
-          // Pair with right-side LiveAxle wheel for solid axle housing + red anti-roll bar!
+        if (susp === 'live_axle' && mountX < -0.1) {
           const partner = bp.wheels.find((ow) => {
             if (ow.id === w.id || ow.suspension !== 'live_axle') return false;
             const op = nodeMap.get(ow.node_id);
-            return op && Math.abs(op[0] + np[0]) < 0.15 && Math.abs(op[2] - np[2]) < 0.15;
+            if (!op) return false;
+            const omx = op[0] + (ow.hub_lateral_offset_m || 0);
+            return Math.abs(omx + mountX) < 0.16 && Math.abs(op[2] - np[2]) < 0.16;
           });
           if (partner) liveAxlePairs.push([w.id, partner.id]);
         }
       }
 
+      const isSelectedWheel = showHandles && (uiState.selectedWheelMountId === w.id || uiState.pendingWheelId === w.id);
       this.emit3DTorusWheel(
         mb,
         hubLocal,
@@ -638,22 +1081,30 @@ export class Renderer {
         tireKind,
         xformPt,
         scale,
-        uiState.pendingWheelId === w.id
+        isSelectedWheel
       );
+
+      // Interactive 3D Drag Handles on Selected Wheel (Orange Radius Handle + Cyan Width Handle)!
+      if (isSelectedWheel && uiState.tool === 'wheel') {
+        const radHandle = xformPt([hubLocal[0], hubLocal[1] + radius + 0.07, hubLocal[2]]);
+        const widHandle = xformPt([hubLocal[0] + signX * (width * 0.5 + 0.08), hubLocal[1], hubLocal[2]]);
+        const hr = 0.065 * scale;
+        mb.orientedBox(radHandle, rotVec([hr, 0, 0]), rotVec([0, hr, 0]), rotVec([0, 0, hr]), [1.25, 0.58, 0.12]);
+        mb.orientedBox(widHandle, rotVec([hr, 0, 0]), rotVec([0, hr, 0]), rotVec([0, 0, hr]), [0.18, 1.20, 1.25]);
+      }
     }
 
-    // Solid Live-Axle Beams & Red Anti-Roll Torsion Bars spanning left-to-right!
     for (const [idL, idR] of liveAxlePairs) {
       const hL = wheelHubLocalMap.get(idL), hR = wheelHubLocalMap.get(idR);
       if (hL && hR) {
         mb.strut(xformPt(hL.hubLocal), xformPt(hR.hubLocal), 0.048 * scale, [0.36, 0.39, 0.45]);
-        const arbL = [hL.nodePos[0] * 0.85, hL.nodePos[1] - 0.12, hL.nodePos[2] - 0.14];
-        const arbR = [hR.nodePos[0] * 0.85, hR.nodePos[1] - 0.12, hR.nodePos[2] - 0.14];
+        const arbL = [hL.mountX * 0.78, hL.nodePos[1] - 0.12, hL.nodePos[2] - 0.14];
+        const arbR = [hR.mountX * 0.78, hR.nodePos[1] - 0.12, hR.nodePos[2] - 0.14];
         mb.strut(xformPt(arbL), xformPt(arbR), 0.024 * scale, [0.94, 0.22, 0.24]);
       }
     }
 
-    // 4. Shared Track Belts (`n >= 2`)
+    // 4. Shared Track Belts
     const trackTelemMap = new Map();
     for (const tt of snap.tracks) trackTelemMap.set(tt.track_id, tt);
     for (const tr of bp.tracks) {
@@ -664,20 +1115,19 @@ export class Renderer {
       }
     }
 
-    // 5. Visible Drive Chains & Steer Rods
+    // 5. Auto-Routed Spinning Driveshafts & Steering Tie-Rods
     const phase = (snap.tick * 0.04) % 1.0;
     for (const c of bp.chains) {
       const mp = motorPosMap.get(c.motor_id);
       const wh = wheelHubLocalMap.get(c.wheel_id);
       if (!mp || !wh) continue;
-      const a = xformPt(mp), b = xformPt(wh.hubLocal);
-      mb.strut(a, b, 0.024 * scale, [0.14, 0.84, 0.40]);
-      for (let k = 0; k < 3; k++) {
-        const t = (phase + k / 3) % 1.0;
-        const p = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-        const r = 0.042 * scale;
-        mb.orientedBox(p, [r, 0, 0], [0, r, 0], [0, 0, r], [0.65, 1.0, 0.72]);
-      }
+      const diffCenter = [0, wh.hubLocal[1] + 0.06, wh.hubLocal[2]];
+      const a = xformPt(mp), d = xformPt(diffCenter), b = xformPt(wh.hubLocal);
+      mb.strut(a, d, 0.022 * scale, [0.16, 0.76, 0.38]);
+      mb.strut(d, b, 0.020 * scale, [0.16, 0.76, 0.38]);
+      const p = [d[0] + (b[0] - d[0]) * phase, d[1] + (b[1] - d[1]) * phase, d[2] + (b[2] - d[2]) * phase];
+      const r = 0.036 * scale;
+      mb.orientedBox(p, [r, 0, 0], [0, r, 0], [0, 0, r], [0.65, 1.08, 0.72]);
     }
 
     const helmStub = [snap.cab_center_local[0], snap.cab_center_local[1] - 0.42, snap.cab_center_local[2] - 0.35];
@@ -686,21 +1136,20 @@ export class Renderer {
       const wh = wheelHubLocalMap.get(sr.wheel_id);
       if (!wh) continue;
       const col = sr.inverted ? [0.20, 0.90, 0.95] : [0.96, 0.78, 0.16];
-      mb.strut(xformPt(helmStub), xformPt(wh.hubLocal), 0.022 * scale, col);
+      mb.strut(xformPt(helmStub), xformPt(wh.hubLocal), 0.018 * scale, col);
     }
 
     if (showHandles || scale < 0.5) {
       const comWorld = xformPt(snap.com_local);
       const tipWorld = [comWorld[0], comWorld[1] - 0.85 * scale, comWorld[2]];
       const safe = snap.summary.static_tip_angle_deg >= 25;
-      const bobCol = safe ? [0.98, 0.78, 0.12] : [0.96, 0.22, 0.22];
+      const bobCol = safe ? [0.98, 0.78, 0.12] : [1.15, 0.22, 0.22];
       mb.strut(comWorld, tipWorld, 0.018 * scale, bobCol);
-      const br = 0.085 * scale;
+      const br = 0.082 * scale;
       mb.orientedBox(tipWorld, [br, 0, 0], [0, br, 0], [0, 0, br], bobCol);
     }
   }
 
-  // 3D Volumetric Rounded-Shoulder Cylinder-Torus Tire with Camber, Radial Squish & Pneumatic/Solid styling!
   emit3DTorusWheel(mb, hubLocal, radius, width, steerRad, spinRad, camberRad, squish, tireKind, xformPt, scale, highlight) {
     const N = 16;
     const hw = width * 0.5;
@@ -711,7 +1160,6 @@ export class Renderer {
     const cc = Math.cos(camberRad), sc = Math.sin(camberRad);
 
     const wheelPt = (lx, ly, lz) => {
-      // Spin in (ly, lz), apply bottom contact-patch radial squish, camber about Z, steer about Y
       let ry = ly * Math.cos(spinRad) - lz * Math.sin(spinRad);
       const rz = ly * Math.sin(spinRad) + lz * Math.cos(spinRad);
       if (ry < -radius * 0.55 && squish > 0.002) {
@@ -739,7 +1187,6 @@ export class Renderer {
       const s0 = Math.sin(a0), c0 = Math.cos(a0);
       const s1 = Math.sin(a1), c1 = Math.cos(a1);
 
-      // Center crown tread band + Left & Right 3D beveled torus shoulders!
       const cL0 = wheelPt(-crownW, s0 * radius, c0 * radius);
       const cL1 = wheelPt(-crownW, s1 * radius, c1 * radius);
       const cR0 = wheelPt(crownW, s0 * radius, c0 * radius);
@@ -818,7 +1265,7 @@ export class Renderer {
     }
   }
 
-  emitSealedCabFrame(mb, cabC, xformPt, rotVec, scale, steerNorm) {
+  emitSealedCabFrame(mb, cabC, xformPt, rotVec, scale, steerNorm, visPct, hasRadarCam, snap) {
     const cageCol = [0.16, 0.19, 0.25];
     const trimCol = [0.85, 0.62, 0.12];
     const hx = 0.62, hy = 0.56, hz = 0.66;
@@ -833,6 +1280,39 @@ export class Renderer {
     mb.strut(corner(-1, -1, 1), corner(-0.95, 1, 0.95), 0.045 * scale, cageCol);
     mb.strut(corner(1, -1, 1), corner(0.95, 1, 0.95), 0.045 * scale, cageCol);
     mb.strut(corner(-0.92, 1, -0.82), corner(0.92, 1, -0.82), 0.038 * scale, trimCol);
+
+    // Physical 1st-Person Armor Blast Shutters when HeavyArmor / SheetSkin occludes cockpit sightlines!
+    const plating = snap?.blueprint?.grid_spec?.plating;
+    if (plating === 'heavy_armor' || visPct < 75.0) {
+      const armorPlate = [0.22, 0.25, 0.30];
+      // Upper & lower armored brow plates leaving a narrow armored tank vision slit!
+      mb.orientedBox(xformPt([cabC[0], cabC[1] + 0.40, cabC[2] - hz + 0.04]), rotVec([hx * 0.96, 0, 0]), rotVec([0, 0.13, 0]), rotVec([0, 0, 0.025]), armorPlate);
+      mb.orientedBox(xformPt([cabC[0], cabC[1] + 0.02, cabC[2] - hz + 0.04]), rotVec([hx * 0.96, 0, 0]), rotVec([0, 0.075, 0]), rotVec([0, 0, 0.025]), armorPlate);
+      // Side window armor plates
+      mb.orientedBox(xformPt([cabC[0] - hx + 0.02, cabC[1] + 0.18, cabC[2] - 0.10]), rotVec([0.025, 0, 0]), rotVec([0, 0.28, 0]), rotVec([0, 0, 0.42]), armorPlate);
+      mb.orientedBox(xformPt([cabC[0] + hx - 0.02, cabC[1] + 0.18, cabC[2] - 0.10]), rotVec([0.025, 0, 0]), rotVec([0, 0.28, 0]), rotVec([0, 0, 0.42]), armorPlate);
+    }
+
+    // Mounted Radar/Thermal Camera Pod feeds a live self-illuminated green tactical HUD screen above the yoke!
+    if (hasRadarCam) {
+      const pwr = Math.max(0.4, snap?.summary?.power_efficiency ?? 1.0);
+      const monC = [cabC[0], cabC[1] + 0.06, cabC[2] - 0.50];
+      mb.orientedBox(xformPt(monC), rotVec([0.15, 0, 0]), rotVec([0, 0.09, 0]), rotVec([0, 0, 0.02]), [0.10, 0.15, 0.14]);
+      const rollRad = ((snap?.roll_deg || 0) * Math.PI) / 180;
+      const hDx = Math.cos(-rollRad) * 0.11, hDy = Math.sin(-rollRad) * 0.05;
+      mb.strut(
+        xformPt([monC[0] - hDx, monC[1] - hDy, monC[2] + 0.025]),
+        xformPt([monC[0] + hDx, monC[1] + hDy, monC[2] + 0.025]),
+        0.008,
+        [0.18, 1.25 * pwr, 0.55]
+      );
+      mb.strut(
+        xformPt([monC[0], monC[1] - 0.06, monC[2] + 0.025]),
+        xformPt([monC[0], monC[1] + 0.06, monC[2] + 0.025]),
+        0.005,
+        [0.15, 0.95 * pwr, 0.42]
+      );
+    }
 
     const yokeHub = [cabC[0], cabC[1] - 0.06, cabC[2] - 0.44];
     const ang = -steerNorm * 0.85;
@@ -865,13 +1345,13 @@ export class Renderer {
       if (mod === 'biostasis_pod') {
         const danger = snap.rolled_over || snap.impact_g > 2.5 || snap.broken_struts > 0;
         const fluidCol = (snap.rolled_over || snap.broken_struts > 0)
-          ? [0.95, 0.20, 0.22]
-          : (danger ? [0.96, 0.58, 0.12] : [0.12, 0.85, 0.90]);
+          ? [1.15, 0.20, 0.22]
+          : (danger ? [1.15, 0.58, 0.12] : [0.14, 1.08, 1.14]);
         mb.orientedBox(xformPt([anchorLocal[0], anchorLocal[1] + 0.11, anchorLocal[2]]), rotVec([0.065, 0, 0]), rotVec([0, 0.11, 0]), rotVec([0, 0, 0.065]), fluidCol);
         for (let b = 0; b < 3; b++) {
           const bt = ((snap.tick * 0.012 + b * 0.33) % 1.0) * 0.18 - 0.07;
           const bp = xformPt([anchorLocal[0] + (b - 1) * 0.02, anchorLocal[1] + 0.11 + bt, anchorLocal[2]]);
-          mb.orientedBox(bp, rotVec([0.016, 0, 0]), rotVec([0, 0.016, 0]), rotVec([0, 0, 0.016]), [0.92, 1.0, 1.0]);
+          mb.orientedBox(bp, rotVec([0.016, 0, 0]), rotVec([0, 0.016, 0]), rotVec([0, 0, 0.016]), [1.10, 1.15, 1.15]);
         }
       } else if (mod === 'radar_hex') {
         const crtCenter = [anchorLocal[0], anchorLocal[1] + 0.08, anchorLocal[2]];
@@ -885,11 +1365,11 @@ export class Renderer {
           const pC = xformPt([crtCenter[0], crtCenter[1], crtCenter[2] + 0.033]);
           const p0 = xformPt([crtCenter[0] + Math.cos(a0) * s0, crtCenter[1] - Math.sin(a0) * s0, crtCenter[2] + 0.033]);
           const p1 = xformPt([crtCenter[0] + Math.cos(a1) * s1, crtCenter[1] - Math.sin(a1) * s1, crtCenter[2] + 0.033]);
-          mb.tri(pC, p0, p1, [0.96, 0.78, 0.15]);
+          mb.tri(pC, p0, p1, [1.12, 0.88, 0.18]);
         }
       } else if (mod === 'panic_box') {
         mb.orientedBox(xformPt([anchorLocal[0], anchorLocal[1] + 0.055, anchorLocal[2]]), rotVec([0.08, 0, 0]), rotVec([0, 0.055, 0]), rotVec([0, 0, 0.06]), [0.24, 0.14, 0.14]);
-        mb.strut(xformPt([anchorLocal[0], anchorLocal[1] + 0.06, anchorLocal[2] + 0.04]), xformPt([anchorLocal[0], anchorLocal[1] + 0.12, anchorLocal[2] + 0.09]), 0.015, [0.95, 0.22, 0.18]);
+        mb.strut(xformPt([anchorLocal[0], anchorLocal[1] + 0.06, anchorLocal[2] + 0.04]), xformPt([anchorLocal[0], anchorLocal[1] + 0.12, anchorLocal[2] + 0.09]), 0.015, [1.10, 0.22, 0.18]);
       } else if (mod === 'workbench') {
         const trayPos = [anchorLocal[0], anchorLocal[1] + 0.03, anchorLocal[2]];
         mb.orientedBox(xformPt(trayPos), rotVec([0.16, 0, 0]), rotVec([0, 0.012, 0]), rotVec([0, 0, 0.14]), [0.12, 0.25, 0.32]);
@@ -911,6 +1391,13 @@ export class Renderer {
     gl.useProgram(this.prog);
     gl.uniformMatrix4fv(this.uViewProj, false, viewProj);
     gl.uniform3fv(this.uCamPos, camPos);
+    gl.uniform1f(this.uNightMode, this.nightMode);
+    gl.uniform1i(this.uSpotCount, this.spotCount);
+    if (this.spotCount > 0) {
+      gl.uniform4fv(this.uSpotPos, this.spotPosBuf);
+      gl.uniform4fv(this.uSpotDir, this.spotDirBuf);
+    }
+    gl.uniform3fv(this.uCabGlowPos, this.cabGlowPos);
 
     gl.bindVertexArray(this.staticVao);
     gl.drawArrays(gl.TRIANGLES, 0, this.staticCount);

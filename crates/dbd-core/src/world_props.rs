@@ -615,8 +615,8 @@ impl RapierWorld {
                 continue;
             };
             let np = flex.nodes[node_idx].rest_pos;
-            let rel = np + m.kind.local_offset() - com;
-            let half = m.kind.dimensions_m() * 0.5;
+            let rel = np + m.effective_offset() - com;
+            let half = m.effective_dims_m() * 0.5;
             let col = ColliderBuilder::cuboid(half.x, half.y, half.z)
                 .density(0.0)
                 .friction(0.45)
@@ -684,10 +684,10 @@ impl RapierWorld {
             let Some(node_idx) = flex.nodes.iter().position(|n| n.node_id == w.node_id) else {
                 continue;
             };
-            let np = flex.nodes[node_idx].rest_pos;
-            let r = w.size.radius_m();
-            let hw = w.size.width_m() * 0.52;
-            let hub_rel = np - Vec3::new(0.0, w.size.rest_travel_m() * 0.62 - r * 0.24, 0.0) - com;
+            let np = flex.nodes[node_idx].rest_pos + Vec3::new(w.lateral_offset_m(), 0.0, 0.0);
+            let r = w.radius_m();
+            let hw = w.width_m() * 0.52;
+            let hub_rel = np - Vec3::new(0.0, w.rest_travel_m() * 0.62 - r * 0.24, 0.0) - com;
             let col = ColliderBuilder::cuboid(hw, r * 0.56, r * 0.86)
                 .density(0.0)
                 .friction(0.45)
@@ -730,7 +730,7 @@ impl RapierWorld {
                     col.set_enabled(active);
                     if active {
                         let p = nf.rest_pos + nf.plastic_offset + nf.elastic_disp
-                            + m.kind.local_offset()
+                            + m.effective_offset()
                             - com;
                         col.set_position_wrt_parent(Isometry::translation(p.x, p.y, p.z));
                     }
@@ -787,10 +787,13 @@ impl RapierWorld {
                     };
                     col.set_enabled(nf.connected_to_cab);
                     if nf.connected_to_cab {
-                        let r = w.size.radius_m();
-                        let np = nf.rest_pos + nf.plastic_offset + nf.elastic_disp;
+                        let r = w.radius_m();
+                        let np = nf.rest_pos
+                            + nf.plastic_offset
+                            + nf.elastic_disp
+                            + Vec3::new(w.lateral_offset_m(), 0.0, 0.0);
                         let hub_rel =
-                            np - Vec3::new(0.0, w.size.rest_travel_m() * 0.62 - r * 0.24, 0.0) - com;
+                            np - Vec3::new(0.0, w.rest_travel_m() * 0.62 - r * 0.24, 0.0) - com;
                         col.set_position_wrt_parent(Isometry::translation(
                             hub_rel.x, hub_rel.y, hub_rel.z,
                         ));
