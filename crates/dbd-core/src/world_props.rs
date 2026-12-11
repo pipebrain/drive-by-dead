@@ -2,7 +2,9 @@ use crate::assembly::{AssemblySummary, TUBE_WIDTH_M};
 use crate::blueprint::{Blueprint, MountKind};
 use crate::frame_flex::FrameFlexSolver;
 use crate::math::{Quat, Vec3};
-use crate::terrain::sample_proving_yard;
+use crate::terrain::{
+    sample_proving_yard, ARENA_X_MAX, ARENA_X_MIN, ARENA_Z_MAX, ARENA_Z_MIN,
+};
 use rapier3d::na::{DMatrix, Quaternion, UnitQuaternion};
 use rapier3d::parry::shape::HeightFieldFlags;
 use rapier3d::prelude::*;
@@ -20,6 +22,8 @@ pub enum PropKind {
     HazardBeam,
     Bollard,
     HazardBollard,
+    ChicaneCone,
+    FrangibleGate,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -118,6 +122,7 @@ pub struct RapierWorld {
     pub telemetry: Vec<PropTelemetry>,
     pub broken_joint_count: usize,
     pub broken_gantry_joints: usize,
+    pub broken_chicane_cones: usize,
     pub workshop_collapsed: bool,
 }
 
@@ -156,6 +161,7 @@ impl RapierWorld {
             telemetry: Vec::new(),
             broken_joint_count: 0,
             broken_gantry_joints: 0,
+            broken_chicane_cones: 0,
             workshop_collapsed: false,
         };
         world.init_static_terrain_and_chassis();
@@ -168,28 +174,30 @@ impl RapierWorld {
         let ground_rb = RigidBodyBuilder::fixed().build();
         self.ground_handle = self.bodies.insert(ground_rb);
 
-        // 104m x 104m proving-yard heightfield matching WebGL2 mesh 1:1:
-        // x in [-52, 52] (center 0.0, width 104.0), z in [-80, 24] (center -28.0, width 104.0).
-        const NCELLS: usize = 104;
-        let nrows = NCELLS + 1;
-        let ncols = NCELLS + 1;
-        let x_min = -52.0_f32;
-        let z_min = -80.0_f32;
+        // 112m x 144m proving-yard & 6-station circuit heightfield matching WebGL2 mesh 1:1 (1.0m cells):
+        const NX: usize = 112;
+        const NZ: usize = 144;
+        let nrows = NZ + 1;
+        let ncols = NX + 1;
+        let span_x = ARENA_X_MAX - ARENA_X_MIN;
+        let span_z = ARENA_Z_MAX - ARENA_Z_MIN;
+        let center_x = 0.5 * (ARENA_X_MIN + ARENA_X_MAX);
+        let center_z = 0.5 * (ARENA_Z_MIN + ARENA_Z_MAX);
         let mut heights = DMatrix::zeros(nrows, ncols);
         for i in 0..nrows {
-            let z = z_min + (i as f32) * (104.0 / NCELLS as f32);
+            let z = ARENA_Z_MIN + (i as f32) * (span_z / NZ as f32);
             for j in 0..ncols {
-                let x = x_min + (j as f32) * (104.0 / NCELLS as f32);
+                let x = ARENA_X_MIN + (j as f32) * (span_x / NX as f32);
                 heights[(i, j)] = sample_proving_yard(x, z).height;
             }
         }
 
         let terrain_col = ColliderBuilder::heightfield_with_flags(
             heights,
-            vector![104.0, 1.0, 104.0],
+            vector![span_x, 1.0, span_z],
             HeightFieldFlags::FIX_INTERNAL_EDGES,
         )
-        .translation(vector![0.0, 0.0, -28.0])
+        .translation(vector![center_x, 0.0, center_z])
         .friction(0.78)
         .restitution(0.08)
         .collision_groups(InteractionGroups::new(GROUP_TERRAIN, GROUP_PROPS))
@@ -233,6 +241,7 @@ impl RapierWorld {
         }
         self.broken_joint_count = 0;
         self.broken_gantry_joints = 0;
+        self.broken_chicane_cones = 0;
         self.workshop_collapsed = false;
         self.spawn_workshop_and_bollards();
         self.query_pipeline.update(&self.colliders);
@@ -490,6 +499,82 @@ impl RapierWorld {
                 Vec3::new(bx, gy + 0.01, bz),
                 480.0,
                 340.0,
+                0.0,
+                false,
+            );
+        }
+
+        // 3. Station 3 Frangible Crash-Test Gate across East Circuit Straight (x = 30.0, z = -84.0)
+        // Bumper-height balsa/foam-core crash bar (0.52m height, 18 kg) so vehicles smash cleanly through without hood-vaulting!
+        let fg_y = sample_proving_yard(30.0, -84.0).height;
+        let fg_left = self.add_prop_box(
+            next_id,
+            PropKind::FrangibleGate,
+            false,
+            Vec3::new(26.8, fg_y + 0.46, -84.0),
+            Vec3::new(0.11, 0.45, 0.11),
+            16.0,
+        );
+        next_id += 1;
+        let fg_right = self.add_prop_box(
+            next_id,
+            PropKind::FrangibleGate,
+            false,
+            Vec3::new(33.2, fg_y + 0.46, -84.0),
+            Vec3::new(0.11, 0.45, 0.11),
+            16.0,
+        );
+        next_id += 1;
+        let fg_bar = self.add_prop_box(
+            next_id,
+            PropKind::FrangibleGate,
+            false,
+            Vec3::new(30.0, fg_y + 0.52, -84.0),
+            Vec3::new(3.05, 0.09, 0.09),
+            18.0,
+        );
+        next_id += 1;
+        let b_fgl = self.props[fg_left].body_handle;
+        let b_fgr = self.props[fg_right].body_handle;
+        let b_fgb = self.props[fg_bar].body_handle;
+        self.add_weld(ground, None, b_fgl, Some(fg_left), Vec3::new(26.8, fg_y + 0.01, -84.0), 190.0, 140.0, 0.0, false);
+        self.add_weld(ground, None, b_fgr, Some(fg_right), Vec3::new(33.2, fg_y + 0.01, -84.0), 190.0, 140.0, 0.0, false);
+        self.add_weld(b_fgl, Some(fg_left), b_fgb, Some(fg_bar), Vec3::new(26.9, fg_y + 0.52, -84.0), 110.0, 70.0, 0.0, false);
+        self.add_weld(b_fgr, Some(fg_right), b_fgb, Some(fg_bar), Vec3::new(33.1, fg_y + 0.52, -84.0), 110.0, 70.0, 0.0, false);
+
+        // 4. Station 5 ISO 3888-2 Moose-Test Double-Lane-Change Chicane Cones (West Return Leg, x ~ -30)
+        // Entry funnel (z = -80): [-32.8, -27.2]
+        // Offset left lane (z = -67): [-36.2, -30.2] + center blocker at -28.4
+        // Exit recovery gate (z = -54): [-32.8, -27.2]
+        let chicane_cones = [
+            (-32.8_f32, -80.0_f32),
+            (-27.2_f32, -80.0_f32),
+            (-36.4_f32, -67.0_f32),
+            (-29.6_f32, -67.0_f32),
+            (-27.4_f32, -67.0_f32),
+            (-32.8_f32, -54.0_f32),
+            (-27.2_f32, -54.0_f32),
+        ];
+        for (cx, cz) in chicane_cones {
+            let cy = sample_proving_yard(cx, cz).height;
+            let c_idx = self.add_prop_box(
+                next_id,
+                PropKind::ChicaneCone,
+                false,
+                Vec3::new(cx, cy + 0.46, cz),
+                Vec3::new(0.15, 0.45, 0.15),
+                14.0,
+            );
+            next_id += 1;
+            let c_body = self.props[c_idx].body_handle;
+            self.add_weld(
+                ground,
+                None,
+                c_body,
+                Some(c_idx),
+                Vec3::new(cx, cy + 0.01, cz),
+                120.0,
+                85.0,
                 0.0,
                 false,
             );
@@ -935,9 +1020,15 @@ impl RapierWorld {
                             newly_broken_gantry = true;
                         }
                         if let Some(ia) = j_entry.prop_a_idx {
+                            if !self.props[ia].broken && self.props[ia].kind == PropKind::ChicaneCone {
+                                self.broken_chicane_cones += 1;
+                            }
                             self.props[ia].broken = true;
                         }
                         if let Some(ib) = j_entry.prop_b_idx {
+                            if !self.props[ib].broken && self.props[ib].kind == PropKind::ChicaneCone {
+                                self.broken_chicane_cones += 1;
+                            }
                             self.props[ib].broken = true;
                         }
                     }

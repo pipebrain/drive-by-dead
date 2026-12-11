@@ -1,7 +1,9 @@
 use dbd_core::sim::{TrackTelemetry, WheelTelemetry};
 use dbd_core::{
-    analyze_blueprint, sample_proving_yard, AssemblySummary, Blueprint, ControlInput, DiffKind,
-    MountKind, PropTelemetry, SimWorld, StrutTelemetry, SurfaceId, Vec3, WheelSize, DEFAULT_DT,
+    analyze_blueprint, benchmark_fleet, circuit_gate_visuals, compute_circuit_autopilot_input,
+    run_standardized_circuit_benchmark, sample_proving_yard, AssemblySummary, Blueprint,
+    CircuitProgress, ControlInput, DiffKind, MountKind, PropTelemetry, SimWorld, StrutTelemetry,
+    SurfaceId, Vec3, WheelSize, DEFAULT_DT,
 };
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -35,6 +37,8 @@ struct LiveSnapshot<'a> {
     broken_workshop_joints: usize,
     broken_gantry_joints: usize,
     workshop_collapsed: bool,
+    hull_scrape_ticks: u32,
+    circuit: &'a CircuitProgress,
 }
 
 #[wasm_bindgen]
@@ -100,14 +104,7 @@ impl WasmSim {
 
     pub fn load_preset(&mut self, name: &str) {
         self.push_undo();
-        let mut bp = match name {
-            "stilt_tower" => Blueprint::preset_stilt_tower(),
-            "half_track" => Blueprint::preset_half_track(),
-            "doom_dozer" => Blueprint::preset_doom_dozer(),
-            "sidecar_weirdo" => Blueprint::preset_sidecar_weirdo(),
-            "cantilever_noodle" => Blueprint::preset_cantilever_noodle(),
-            _ => Blueprint::preset_yard_skate(),
-        };
+        let mut bp = Blueprint::from_preset_slug(name).unwrap_or_else(Blueprint::preset_yard_skate);
         bp.cockpit = self.world.blueprint.cockpit.clone();
         self.apply_blueprint_edit(bp, 48);
         let _ = self.world.quicksave();
@@ -265,6 +262,46 @@ impl WasmSim {
         }
     }
 
+    pub fn start_proving_circuit(&mut self) {
+        self.world.start_proving_circuit();
+        self.world.circuit.active = false;
+        for _ in 0..36 {
+            self.world.step(ControlInput::default(), DEFAULT_DT);
+        }
+        self.world.hull_scrape_ticks = 0;
+        self.world.circuit = CircuitProgress::start_fresh();
+        let _ = self.world.quicksave();
+    }
+
+    pub fn circuit_gates_json(&self) -> String {
+        serde_json::to_string(&circuit_gate_visuals()).unwrap_or_default()
+    }
+
+    /// Run headless 6-station stress-test benchmark comparing current active vehicle + all 5 Real-World Reference Vehicles!
+    pub fn run_fleet_benchmark_json(&self) -> String {
+        let mut reports = Vec::with_capacity(7);
+        let cur_name = self.world.blueprint.name.clone();
+        let is_in_real_fleet = Blueprint::all_presets()
+            .iter()
+            .any(|(_, cat, bp)| *cat == "real_world" && bp == &self.world.blueprint);
+        if !is_in_real_fleet {
+            let mut cur_report = run_standardized_circuit_benchmark(
+                "active_rig",
+                "active",
+                self.world.blueprint.clone(),
+            );
+            cur_report.name = format!("★ {}", cur_name);
+            reports.push(cur_report);
+        }
+        for mut r in benchmark_fleet(false) {
+            if r.name == cur_name && is_in_real_fleet {
+                r.name = format!("★ {}", r.name);
+            }
+            reports.push(r);
+        }
+        serde_json::to_string(&reports).unwrap_or_default()
+    }
+
     pub fn quicksave(&mut self) -> Result<String, JsValue> {
         self.world.quicksave().map_err(|e| JsValue::from_str(&e))
     }
@@ -301,8 +338,9 @@ impl WasmSim {
         steer: f32,
         handbrake: bool,
         in_drive_mode: bool,
+        autopilot: bool,
     ) {
-        let input = ControlInput {
+        let manual_input = ControlInput {
             throttle,
             brake,
             steer,
@@ -316,6 +354,11 @@ impl WasmSim {
         }
         let n = ticks.min(12);
         for _ in 0..n {
+            let input = if in_drive_mode && autopilot {
+                compute_circuit_autopilot_input(&self.world)
+            } else {
+                manual_input
+            };
             self.world.step(input, DEFAULT_DT);
         }
         self.world.workshop_breakable = true;
@@ -352,6 +395,8 @@ impl WasmSim {
             broken_workshop_joints: self.world.rapier.broken_joint_count,
             broken_gantry_joints: self.world.rapier.broken_gantry_joints,
             workshop_collapsed: self.world.rapier.workshop_collapsed,
+            hull_scrape_ticks: self.world.hull_scrape_ticks,
+            circuit: &self.world.circuit,
         };
         serde_json::to_string(&snap).unwrap_or_default()
     }

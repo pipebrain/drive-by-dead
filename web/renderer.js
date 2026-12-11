@@ -280,9 +280,9 @@ export class Renderer {
   }
 
   buildStaticWorld(sim) {
-    const mb = new MeshBuilder(262144);
-    const nx = 104, nz = 104;
-    const grid = sim.sample_terrain_grid(-52, 52, -80, 24, nx, nz);
+    const mb = new MeshBuilder(524288);
+    const nx = 112, nz = 144;
+    const grid = sim.sample_terrain_grid(-56, 56, -120, 24, nx, nz);
     const stride = 7;
     const vtx = (ix, iz) => {
       const idx = (iz * (nx + 1) + ix) * stride;
@@ -310,6 +310,47 @@ export class Renderer {
     for (const sx of [-5.6, 5.6]) {
       for (const sz of [-5.2, 5.2]) {
         mb.orientedBox([sx, 0.018, sz], [0.32, 0, 0], [0, 0.018, 0], [0, 0, 0.32], anchorPlate);
+      }
+    }
+
+    // 3D Standardized Proving-Ground Circuit Checkpoint Arches (wide shoulder pillars + numbered pip beacons, zero textures!)
+    if (typeof sim.circuit_gates_json === 'function') {
+      const gates = JSON.parse(sim.circuit_gates_json() || '[]');
+      for (const g of gates) {
+        const [gx, gy, gz] = g.center;
+        const hw = (g.half_width || 5.5) + 1.15;
+        const cy = Math.cos(g.yaw_rad || 0), sy = Math.sin(g.yaw_rad || 0);
+        const rx = [cy, 0, -sy];
+        const postL = [gx - rx[0] * hw, gy, gz - rx[2] * hw];
+        const postR = [gx + rx[0] * hw, gy, gz + rx[2] * hw];
+        const topL = [postL[0], gy + 4.7, postL[2]];
+        const topR = [postR[0], gy + 4.7, postR[2]];
+
+        const archCol = g.station_num === 0
+          ? [0.14, 0.84, 0.48]
+          : (g.station_num === 6 ? [0.95, 0.76, 0.14] : [0.14, 0.68, 0.88]);
+        const pillarCol = [0.24, 0.27, 0.34];
+        mb.strut(postL, topL, 0.16, pillarCol);
+        mb.strut(postR, topR, 0.16, pillarCol);
+        mb.strut(topL, topR, 0.20, archCol);
+
+        // Procedural station-number beacon pips (1..5 glowing gold cubes on top of the gantry!)
+        if (g.station_num >= 1 && g.station_num <= 5) {
+          const n = g.station_num;
+          for (let k = 0; k < n; k++) {
+            const off = (k - (n - 1) * 0.5) * 0.85;
+            const px = gx + rx[0] * off;
+            const pz = gz + rx[2] * off;
+            mb.orientedBox([px, gy + 5.12, pz], [0.22, 0, 0], [0, 0.22, 0], [0, 0, 0.22], [0.98, 0.82, 0.15]);
+          }
+        } else if (g.station_num === 6) {
+          // Checkered finish header blocks
+          for (let s = -4; s <= 4; s += 2) {
+            const px = gx + rx[0] * (s * 1.15);
+            const pz = gz + rx[2] * (s * 1.15);
+            mb.orientedBox([px, gy + 4.7, pz], [0.38, 0, 0], [0, 0.23, 0], [0, 0, 0.23], [0.14, 0.15, 0.18]);
+          }
+        }
       }
     }
 
@@ -417,6 +458,20 @@ export class Renderer {
         } else {
           mb.orientedBox(xform(0, 0, -hz + 0.10), rot([hx * 1.12, 0, 0]), rot([0, hy * 1.12, 0]), rot([0, 0, 0.10]), endCol);
           mb.orientedBox(xform(0, 0, hz - 0.10), rot([hx * 1.12, 0, 0]), rot([0, hy * 1.12, 0]), rot([0, 0, 0.10]), endCol);
+        }
+      } else if (p.kind === 'chicane_cone') {
+        // High-visibility safety-orange ISO Moose-Test cone + white reflective collar
+        const coneOrange = [0.98, 0.38, 0.07];
+        mb.orientedBox(xform(0, -hy + 0.04, 0), rot([hx * 1.35, 0, 0]), rot([0, 0.04, 0]), rot([0, 0, hz * 1.35]), stripeDark);
+        mb.orientedBox(p.pos, ax, ay, az, coneOrange);
+        mb.orientedBox(xform(0, hy * 0.32, 0), rot([hx * 1.05, 0, 0]), rot([0, 0.09, 0]), rot([0, 0, hz * 1.05]), whiteSteel);
+      } else if (p.kind === 'frangible_gate') {
+        const gateOrange = [0.96, 0.44, 0.10];
+        mb.orientedBox(p.pos, ax, ay, az, gateOrange);
+        if (hx > hy * 2.0) {
+          for (let s = -2; s <= 2; s += 2) {
+            mb.orientedBox(xform(s * 0.85, 0, 0), rot([0.32, 0, 0]), rot([0, hy * 1.08, 0]), rot([0, 0, hz * 1.08]), whiteSteel);
+          }
         }
       } else {
         // Bollards (white steel or hazard gold with dark reflector band near top)

@@ -71,6 +71,12 @@ async function boot() {
   const lblAttitude = document.getElementById('lblAttitude');
   const lblBioStatus = document.getElementById('lblBioStatus');
   const comfortVignette = document.getElementById('comfortVignette');
+  const btnStartCircuit = document.getElementById('btnStartCircuit');
+  const btnAutopilot = document.getElementById('btnAutopilot');
+  const btnRunBenchmark = document.getElementById('btnRunBenchmark');
+  const circuitLiveBox = document.getElementById('circuitLiveBox');
+  const benchmarkWrap = document.getElementById('benchmarkWrap');
+  const benchmarkBody = document.getElementById('benchmarkBody');
 
   // Physics v1 Lab Controls
   const selDiff = document.getElementById('selDiff');
@@ -97,6 +103,7 @@ async function boot() {
     selectedCockpitSlot: null,
     previewExtrude: null,
     steerVisual: 0,
+    autopilot: false,
   };
 
   const cam = {
@@ -174,6 +181,8 @@ async function boot() {
       doQuickload();
     } else if (k === 'b') {
       returnToBay();
+    } else if (k === 'p') {
+      startProvingCircuit();
     } else if (k === 'm') {
       chkSymmetry.checked = !chkSymmetry.checked;
       sim.set_symmetry(chkSymmetry.checked);
@@ -227,6 +236,7 @@ async function boot() {
       btnModeToggle.textContent = 'DROP BAY & DRIVE ⏎';
       btnModeToggle.classList.remove('driving');
       sim.return_to_bay();
+      setAutopilot(false);
       uiState.camMode = 'orbit';
     }
     updateCameraButtonLabel();
@@ -270,7 +280,63 @@ async function boot() {
     }
   }
 
+  function setAutopilot(enabled) {
+    uiState.autopilot = !!enabled;
+    if (btnAutopilot) {
+      btnAutopilot.textContent = uiState.autopilot ? 'AUTO-DRIVER: ON' : 'AUTO-DRIVER: OFF';
+      btnAutopilot.classList.toggle('autopilot-on', uiState.autopilot);
+    }
+  }
+
+  function startProvingCircuit() {
+    sim.start_proving_circuit();
+    if (uiState.mode === 'build') {
+      uiState.mode = 'drive';
+      document.body.classList.add('mode-drive');
+      builderBar.classList.add('hidden');
+      btnModeToggle.textContent = 'BACK TO WORKBENCH ⏎';
+      btnModeToggle.classList.add('driving');
+      uiState.camMode = 'chase';
+      updateCameraButtonLabel();
+    }
+    refreshSnapshot(true);
+    flashBanner('PROVING CIRCUIT START — CLEAR ALL 6 OBSTACLE STATIONS!', false);
+  }
+
+  function runFleetBenchmarkUI() {
+    flashBanner('RUNNING 120Hz HEADLESS FLEET STRESS-TEST…', false);
+    requestAnimationFrame(() => {
+      const rows = JSON.parse(sim.run_fleet_benchmark_json() || '[]');
+      if (!benchmarkBody || !benchmarkWrap) return;
+      benchmarkBody.innerHTML = '';
+      for (const r of rows) {
+        const tr = document.createElement('tr');
+        tr.className = r.completed ? 'row-pass' : 'row-fail';
+        tr.title = r.outcome_verdict;
+        const th = document.createElement('th');
+        th.scope = 'row';
+        th.textContent = r.name;
+        const tdStn = document.createElement('td');
+        tdStn.textContent = `${r.stations_cleared}/6`;
+        const tdTime = document.createElement('td');
+        tdTime.textContent = r.completed ? `${r.total_time_sec.toFixed(1)}s` : 'DNF';
+        const tdStress = document.createElement('td');
+        tdStress.textContent = `${Math.round(r.peak_stress_pct)}%`;
+        const tdScrape = document.createElement('td');
+        tdScrape.textContent = `${r.belly_scrape_ticks}`;
+        tr.append(th, tdStn, tdTime, tdStress, tdScrape);
+        benchmarkBody.appendChild(tr);
+      }
+      benchmarkWrap.hidden = false;
+      const top = rows[0];
+      if (top) {
+        flashBanner(`${top.name}: ${top.outcome_verdict}`, !top.completed);
+      }
+    });
+  }
+
   function returnToBay() {
+    setAutopilot(false);
     sim.return_to_bay();
     if (uiState.mode === 'drive') {
       toggleBuildDrive();
@@ -299,6 +365,15 @@ async function boot() {
   btnQuicksave.addEventListener('click', doQuicksave);
   btnQuickload.addEventListener('click', doQuickload);
   btnResetBay.addEventListener('click', returnToBay);
+  btnStartCircuit?.addEventListener('click', startProvingCircuit);
+  btnAutopilot?.addEventListener('click', () => {
+    const next = !uiState.autopilot;
+    if (next && (uiState.mode === 'build' || (!latestSnap.circuit?.active && !latestSnap.circuit?.completed))) {
+      startProvingCircuit();
+    }
+    setAutopilot(next);
+  });
+  btnRunBenchmark?.addEventListener('click', runFleetBenchmarkUI);
 
   document.querySelectorAll('[data-preset]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -778,6 +853,23 @@ async function boot() {
       lblBioStatus.className = 'bio-ok';
     }
 
+    if (circuitLiveBox && snap.circuit) {
+      const c = snap.circuit;
+      if (c.completed) {
+        circuitLiveBox.className = 'circuit-live pass';
+        circuitLiveBox.innerHTML = `<b>✓ CIRCUIT COMPLETE (6/6)</b> in <b>${c.elapsed_sec.toFixed(1)}s</b> · Peak Stress <b>${Math.round(c.peak_stress_pct)}%</b> · Scrapes <b>${c.belly_scrape_ticks}</b> · Cones <b>${c.chicane_cones_hit}</b>`;
+      } else if (c.failed_reason) {
+        circuitLiveBox.className = 'circuit-live fail';
+        circuitLiveBox.innerHTML = `<b>✕ ${c.failed_reason}</b> (${c.stations_cleared}/6 · ${c.elapsed_sec.toFixed(1)}s)`;
+      } else if (c.active) {
+        circuitLiveBox.className = 'circuit-live';
+        circuitLiveBox.innerHTML = `<b>${c.current_station_label}</b> (${c.stations_cleared}/6) · <b>${c.elapsed_sec.toFixed(1)}s</b> · Stress <b>${Math.round(c.peak_stress_pct)}%</b> · Scrapes <b>${c.belly_scrape_ticks}</b>`;
+      } else {
+        circuitLiveBox.className = 'circuit-live';
+        circuitLiveBox.innerHTML = '<b>FREE ROAM</b> · Press <b>DRIVE CIRCUIT (P)</b> or <b>AUTO-DRIVER</b> to test on the 6-obstacle loop.';
+      }
+    }
+
     if (uiState.camMode === 'cab') {
       const vig = snap.rolled_over ? 0.55 : clamp((Math.abs(snap.roll_deg) - 24) / 50, 0, 0.5);
       comfortVignette.style.opacity = vig.toFixed(2);
@@ -855,6 +947,11 @@ async function boot() {
 
   // --- USB-C / HTML5 Standard Gamepad Controller + Dual-Rumble Haptics ---
   const PRESET_ORDER = [
+    'compact_hatch',
+    'muscle_coupe',
+    'pickup_4x4',
+    'baja_buggy',
+    'cargo_6x6',
     'yard_skate',
     'cantilever_noodle',
     'stilt_tower',
@@ -1119,7 +1216,15 @@ async function boot() {
       const ctrl = isDriving
         ? readDriveControls(xrInputs, usbPadCtrl)
         : { throttle: 0, brake: 0, steer: 0, handbrake: false };
-      sim.step_ticks(ticks, ctrl.throttle, ctrl.brake, ctrl.steer, ctrl.handbrake, isDriving);
+      sim.step_ticks(
+        ticks,
+        ctrl.throttle,
+        ctrl.brake,
+        ctrl.steer,
+        ctrl.handbrake,
+        isDriving,
+        uiState.autopilot
+      );
       refreshSnapshot(false);
 
       const curGantry = latestSnap.broken_gantry_joints || 0;

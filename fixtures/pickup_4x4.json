@@ -1,0 +1,289 @@
+{
+  "schema_version": 2,
+  "name": "4x4 Off-Road Pickup",
+  "symmetry_x": true,
+  "nodes": [
+    {
+      "id": 1,
+      "pos": [
+        0.0,
+        0.75,
+        -0.25
+      ]
+    },
+    {
+      "id": 2,
+      "pos": [
+        0.0,
+        0.75,
+        -1.25
+      ]
+    },
+    {
+      "id": 3,
+      "pos": [
+        0.0,
+        0.75,
+        1.25
+      ]
+    },
+    {
+      "id": 4,
+      "pos": [
+        -1.0,
+        0.75,
+        -1.5
+      ]
+    },
+    {
+      "id": 5,
+      "pos": [
+        1.0,
+        0.75,
+        -1.5
+      ]
+    },
+    {
+      "id": 6,
+      "pos": [
+        -1.0,
+        0.75,
+        1.5
+      ]
+    },
+    {
+      "id": 7,
+      "pos": [
+        1.0,
+        0.75,
+        1.5
+      ]
+    },
+    {
+      "id": 8,
+      "pos": [
+        0.0,
+        1.5,
+        0.25
+      ]
+    },
+    {
+      "id": 9,
+      "pos": [
+        0.0,
+        0.5,
+        0.0
+      ]
+    }
+  ],
+  "struts": [
+    {
+      "id": 10,
+      "a": 2,
+      "b": 1
+    },
+    {
+      "id": 11,
+      "a": 1,
+      "b": 3
+    },
+    {
+      "id": 12,
+      "a": 2,
+      "b": 4
+    },
+    {
+      "id": 13,
+      "a": 2,
+      "b": 5
+    },
+    {
+      "id": 14,
+      "a": 4,
+      "b": 5
+    },
+    {
+      "id": 15,
+      "a": 3,
+      "b": 6
+    },
+    {
+      "id": 16,
+      "a": 3,
+      "b": 7
+    },
+    {
+      "id": 17,
+      "a": 6,
+      "b": 7
+    },
+    {
+      "id": 18,
+      "a": 4,
+      "b": 6
+    },
+    {
+      "id": 19,
+      "a": 5,
+      "b": 7
+    },
+    {
+      "id": 20,
+      "a": 1,
+      "b": 8
+    },
+    {
+      "id": 21,
+      "a": 2,
+      "b": 8
+    },
+    {
+      "id": 22,
+      "a": 3,
+      "b": 8
+    },
+    {
+      "id": 23,
+      "a": 6,
+      "b": 8
+    },
+    {
+      "id": 24,
+      "a": 7,
+      "b": 8
+    },
+    {
+      "id": 60,
+      "a": 4,
+      "b": 8
+    },
+    {
+      "id": 61,
+      "a": 5,
+      "b": 8
+    },
+    {
+      "id": 25,
+      "a": 9,
+      "b": 1
+    },
+    {
+      "id": 26,
+      "a": 9,
+      "b": 2
+    },
+    {
+      "id": 27,
+      "a": 9,
+      "b": 3
+    },
+    {
+      "id": 28,
+      "a": 9,
+      "b": 4
+    },
+    {
+      "id": 29,
+      "a": 9,
+      "b": 5
+    }
+  ],
+  "mounts": [
+    {
+      "id": 30,
+      "node_id": 1,
+      "kind": "cab"
+    },
+    {
+      "id": 31,
+      "node_id": 2,
+      "kind": "motor"
+    },
+    {
+      "id": 32,
+      "node_id": 3,
+      "kind": "weight"
+    }
+  ],
+  "wheels": [
+    {
+      "id": 40,
+      "node_id": 4,
+      "size": "standard",
+      "tire": "pneumatic",
+      "suspension": "live_axle"
+    },
+    {
+      "id": 41,
+      "node_id": 5,
+      "size": "standard",
+      "tire": "pneumatic",
+      "suspension": "live_axle"
+    },
+    {
+      "id": 42,
+      "node_id": 6,
+      "size": "standard",
+      "tire": "pneumatic",
+      "suspension": "live_axle"
+    },
+    {
+      "id": 43,
+      "node_id": 7,
+      "size": "standard",
+      "tire": "pneumatic",
+      "suspension": "live_axle"
+    }
+  ],
+  "chains": [
+    {
+      "motor_id": 31,
+      "wheel_id": 40,
+      "reversed": false
+    },
+    {
+      "motor_id": 31,
+      "wheel_id": 41,
+      "reversed": false
+    },
+    {
+      "motor_id": 31,
+      "wheel_id": 42,
+      "reversed": false
+    },
+    {
+      "motor_id": 31,
+      "wheel_id": 43,
+      "reversed": false
+    }
+  ],
+  "steer_rods": [
+    {
+      "wheel_id": 40,
+      "inverted": false
+    },
+    {
+      "wheel_id": 41,
+      "inverted": false
+    }
+  ],
+  "tracks": [],
+  "cockpit": {
+    "slots": [
+      "biostasis_pod",
+      "radar_hex",
+      "workbench",
+      "panic_box",
+      "empty"
+    ]
+  },
+  "tuning": {
+    "diff": "locked",
+    "spring_scale": 1.05,
+    "damping_scale": 1.1,
+    "grip_scale": 1.1,
+    "frame_flex": true,
+    "allow_fracture": true,
+    "weld_toughness": 1.0
+  }
+}

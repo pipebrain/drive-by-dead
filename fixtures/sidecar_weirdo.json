@@ -15,30 +15,30 @@
       "id": 2,
       "pos": [
         0.25,
-        1.0,
-        -0.5
+        0.75,
+        -0.25
       ]
     },
     {
       "id": 3,
       "pos": [
-        1.0,
         0.75,
-        0.25
+        0.75,
+        0.5
       ]
     },
     {
       "id": 4,
       "pos": [
-        0.0,
+        0.25,
         0.5,
-        -2.25
+        -2.0
       ]
     },
     {
       "id": 5,
       "pos": [
-        -1.25,
+        -0.75,
         1.0,
         1.75
       ]
@@ -49,6 +49,14 @@
         1.25,
         1.0,
         1.75
+      ]
+    },
+    {
+      "id": 7,
+      "pos": [
+        -1.5,
+        0.5,
+        -0.5
       ]
     }
   ],
@@ -65,44 +73,79 @@
     },
     {
       "id": 12,
-      "a": 2,
-      "b": 4
+      "a": 1,
+      "b": 3
     },
     {
       "id": 13,
-      "a": 1,
+      "a": 2,
       "b": 4
     },
     {
       "id": 14,
       "a": 1,
-      "b": 5
+      "b": 4
     },
     {
       "id": 15,
+      "a": 1,
+      "b": 7
+    },
+    {
+      "id": 16,
+      "a": 4,
+      "b": 7
+    },
+    {
+      "id": 17,
+      "a": 2,
+      "b": 7
+    },
+    {
+      "id": 18,
+      "a": 1,
+      "b": 5
+    },
+    {
+      "id": 19,
+      "a": 2,
+      "b": 5
+    },
+    {
+      "id": 20,
       "a": 3,
       "b": 6
     },
     {
-      "id": 16,
+      "id": 21,
+      "a": 2,
+      "b": 6
+    },
+    {
+      "id": 22,
       "a": 5,
       "b": 6
+    },
+    {
+      "id": 23,
+      "a": 7,
+      "b": 5
     }
   ],
   "mounts": [
     {
-      "id": 20,
+      "id": 24,
       "node_id": 1,
       "kind": "cab"
     },
     {
-      "id": 21,
+      "id": 25,
       "node_id": 2,
       "kind": "motor"
     },
     {
-      "id": 22,
-      "node_id": 3,
+      "id": 26,
+      "node_id": 7,
       "kind": "weight"
     }
   ],
@@ -127,16 +170,23 @@
       "size": "monster",
       "tire": "pneumatic",
       "suspension": "trailing_arm"
+    },
+    {
+      "id": 33,
+      "node_id": 7,
+      "size": "small",
+      "tire": "pneumatic",
+      "suspension": "coilover"
     }
   ],
   "chains": [
     {
-      "motor_id": 21,
+      "motor_id": 25,
       "wheel_id": 31,
       "reversed": false
     },
     {
-      "motor_id": 21,
+      "motor_id": 25,
       "wheel_id": 32,
       "reversed": false
     }
@@ -144,6 +194,10 @@
   "steer_rods": [
     {
       "wheel_id": 30,
+      "inverted": false
+    },
+    {
+      "wheel_id": 33,
       "inverted": false
     }
   ],

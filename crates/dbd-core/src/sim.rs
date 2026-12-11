@@ -1,5 +1,6 @@
 use crate::assembly::{analyze_blueprint, AssemblySummary};
 use crate::blueprint::{Blueprint, MountKind, SuspensionKind};
+use crate::circuit::{CircuitProgress, CIRCUIT_START_POS, CIRCUIT_START_YAW};
 use crate::frame_flex::{FrameFlexSolver, StrutTelemetry};
 use crate::math::{Mat3, Quat, Vec3};
 use crate::terrain::{sample_proving_yard, SurfaceId, TerrainSample};
@@ -81,6 +82,8 @@ pub struct SimWorld {
     pub tick: u64,
     pub smoothed_steer: f32,
     pub impact_g: f32,
+    pub hull_scrape_ticks: u32,
+    pub circuit: CircuitProgress,
     pub active_surface: SurfaceId,
     pub wheels: Vec<WheelTelemetry>,
     pub tracks: Vec<TrackTelemetry>,
@@ -107,6 +110,8 @@ impl SimWorld {
             tick: 0,
             smoothed_steer: 0.0,
             impact_g: 0.0,
+            hull_scrape_ticks: 0,
+            circuit: CircuitProgress::default(),
             active_surface: SurfaceId::ServiceBay,
             wheels: Vec::new(),
             tracks: Vec::new(),
@@ -160,6 +165,8 @@ impl SimWorld {
         self.ang_vel = Vec3::ZERO;
         self.smoothed_steer = 0.0;
         self.impact_g = 0.0;
+        self.hull_scrape_ticks = 0;
+        self.circuit = CircuitProgress::default();
         self.wheel_relax_ux = vec![0.0; self.blueprint.wheels.len()];
         self.wheel_relax_uy = vec![0.0; self.blueprint.wheels.len()];
 
@@ -206,6 +213,12 @@ impl SimWorld {
         self.rapier.reset_props();
         self.rapier
             .rebuild_vehicle_colliders(&self.blueprint, &self.summary, &self.flex);
+    }
+
+    /// Position vehicle on the Standardized 276m 6-Station Proving-Ground Circuit Start Gate.
+    pub fn start_proving_circuit(&mut self) {
+        self.reset_on_pad(CIRCUIT_START_POS, CIRCUIT_START_YAW);
+        self.circuit = CircuitProgress::start_fresh();
     }
 
     #[inline]
@@ -838,14 +851,22 @@ impl SimWorld {
                     ));
                 }
 
-                // Feed suspension & curb-shock reaction into the 3D Frame Beam Stress Solver!
+                // Feed suspension & curb-shock reaction into the 3D Frame Beam Stress Solver
+                // (capped by polyurethane suspension mount bushing compliance)!
                 let shock_boost = if comp_vel > 0.8 {
-                    1.0 + (comp_vel - 0.8) * 0.35 * wm.tire.shock_transmission()
+                    1.0 + (comp_vel - 0.8) * 0.30 * wm.tire.shock_transmission()
                 } else {
                     1.0
                 };
-                node_ext_forces_local[node_idx] +=
-                    self.world_to_local_vec(f_susp * shock_boost + t_fwd * (f_long * 0.5));
+                let raw_mount_f = f_susp * shock_boost + t_fwd * (f_long * 0.5);
+                let max_mount_f = mass * GRAVITY * 1.55;
+                let mount_f_mag = raw_mount_f.length();
+                let mount_f = if mount_f_mag > max_mount_f && mount_f_mag > 1e-3 {
+                    raw_mount_f * (max_mount_f / mount_f_mag)
+                } else {
+                    raw_mount_f
+                };
+                node_ext_forces_local[node_idx] += self.world_to_local_vec(mount_f);
             } else {
                 // Airborne wheel droops to rest stop; decay Dugoff carcass bristles
                 self.wheels[wi].compression_m *= (1.0 - 12.0 * dt).max(0.0);
@@ -979,6 +1000,7 @@ impl SimWorld {
         }
 
         // 6. Deformed Frame Node & Biostasis Cab Rollover Hull Bumpers (feeds crash impacts straight into beam stress!)
+        let mut scraped_ground_this_tick = false;
         for (ni, nf) in self.flex.nodes.iter().enumerate() {
             if !nf.connected_to_cab {
                 continue;
@@ -992,12 +1014,22 @@ impl SimWorld {
                 let vn = v_pt.dot(samp.normal);
                 let fn_mag = (48_000.0 * pen - 5_200.0 * vn).clamp(0.0, mass * GRAVITY * 6.0);
                 if fn_mag > 0.0 {
+                    if fn_mag > 180.0 {
+                        scraped_ground_this_tick = true;
+                    }
                     let v_tan = v_pt - samp.normal * vn;
                     let f_fric = -v_tan * (fn_mag * 0.55).min(3_500.0);
                     let f_hull = samp.normal * fn_mag + f_fric;
                     total_force += f_hull;
                     total_torque += (wp - self.pos).cross(f_hull);
-                    node_ext_forces_local[ni] += self.world_to_local_vec(f_hull);
+                    let flex_cap = mass * GRAVITY * 1.35;
+                    let fh_len = f_hull.length();
+                    let f_hull_flex = if fh_len > flex_cap && fh_len > 1e-3 {
+                        f_hull * (flex_cap / fh_len)
+                    } else {
+                        f_hull
+                    };
+                    node_ext_forces_local[ni] += self.world_to_local_vec(f_hull_flex);
                 }
             }
         }
@@ -1017,6 +1049,9 @@ impl SimWorld {
                         let fn_mag =
                             (48_000.0 * pen - 5_200.0 * vn).clamp(0.0, mass * GRAVITY * 6.0);
                         if fn_mag > 0.0 {
+                            if fn_mag > 180.0 {
+                                scraped_ground_this_tick = true;
+                            }
                             let v_tan = v_pt - samp.normal * vn;
                             let f_fric = -v_tan * (fn_mag * 0.55).min(3_500.0);
                             let f_hull = samp.normal * fn_mag + f_fric;
@@ -1026,6 +1061,9 @@ impl SimWorld {
                     }
                 }
             }
+        }
+        if scraped_ground_this_tick {
+            self.hull_scrape_ticks += 1;
         }
 
         // 7. 6-DOF Rigid-Body Integration + Rapier3D Destructible Workshop / Prop Collision Coupling
@@ -1110,6 +1148,19 @@ impl SimWorld {
 
         let inst_g = ((self.lin_vel - pre_vel).length() / (dt * GRAVITY)).min(12.0);
         self.impact_g = (self.impact_g * (1.0 - 6.0 * dt).max(0.0)).max(inst_g);
+        if use_world_props {
+            let (roll_deg, _) = self.roll_pitch_deg();
+            self.circuit.update(
+                self.pos,
+                self.lin_vel.length(),
+                roll_deg,
+                self.flex.max_stress_ratio,
+                self.impact_g,
+                self.hull_scrape_ticks,
+                self.rapier.broken_chicane_cones,
+                dt,
+            );
+        }
         self.tick += 1;
     }
 }

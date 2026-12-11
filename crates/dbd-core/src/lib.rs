@@ -1,5 +1,6 @@
 pub mod assembly;
 pub mod blueprint;
+pub mod circuit;
 pub mod frame_flex;
 pub mod math;
 pub mod sim;
@@ -14,6 +15,11 @@ pub use blueprint::{
     Blueprint, CockpitLayout, CockpitModule, DiffKind, DriveChain, FrameNode, FrameStrut,
     MountKind, PartMount, PhysicsTuning, SteerRod, SuspensionKind, TireKind, TrackLoop,
     WheelMount, WheelSize, LATTICE_STEP,
+};
+pub use circuit::{
+    benchmark_fleet, circuit_gate_visuals, compute_circuit_autopilot_input,
+    run_standardized_circuit_benchmark, CircuitGateVisual, CircuitProgress, CircuitReport,
+    CIRCUIT_START_POS, CIRCUIT_START_YAW,
 };
 pub use frame_flex::{FrameFlexSolver, StrutTelemetry};
 pub use math::{Mat3, Quat, Vec3};
@@ -492,6 +498,90 @@ mod tests {
             settled,
             bx,
             bz
+        );
+    }
+
+    /// Standardized 276m 6-Station Proving-Ground Obstacle Stress-Test Matrix across ALL 11 designs
+    /// (5 Real-World Reference Vehicles + 6 Extreme Contraptions).
+    #[test]
+    fn standardized_obstacle_circuit_benchmarks_real_world_and_contraption_fleet() {
+        let reports = benchmark_fleet(true);
+        assert_eq!(reports.len(), 11);
+
+        eprintln!("\n=== DRIVE-BY DEAD · 276m 6-STATION PROVING CIRCUIT STRESS-TEST MATRIX ===");
+        eprintln!(
+            "{:<20} | {:<11} | {:>6} | {:>5} | {:>4} | {:>6} | {:>6} | {:>6} | {:>6} | {:>5} | {}",
+            "VEHICLE", "CLASS", "MASS", "CLEAR", "STNS", "TIME", "STRESS", "ROLL", "SCRAPE", "CONES", "VERDICT"
+        );
+        eprintln!("{}", "-".repeat(124));
+        for r in &reports {
+            eprintln!(
+                "{:<20} | {:<11} | {:>4.0}kg | {:>4.2}m | {:>2}/6 | {:>5.1}s | {:>5.0}% | {:>5.1}° | {:>6} | {:>5} | {}",
+                r.name,
+                r.category,
+                r.gross_mass_kg,
+                r.clearance_m,
+                r.stations_cleared,
+                r.total_time_sec,
+                r.peak_stress_pct,
+                r.peak_roll_deg,
+                r.belly_scrape_ticks,
+                r.chicane_cones_hit,
+                r.outcome_verdict
+            );
+        }
+
+        let by_slug = |s: &str| reports.iter().find(|r| r.slug == s).unwrap();
+        let hatch = by_slug("compact_hatch");
+        let coupe = by_slug("muscle_coupe");
+        let pickup = by_slug("pickup_4x4");
+        let baja = by_slug("baja_buggy");
+        let cargo = by_slug("cargo_6x6");
+        let stilt = by_slug("stilt_tower");
+        let noodle = by_slug("cantilever_noodle");
+
+        // All 5 real-world reference vehicles should complete the 6-station circuit!
+        for rw in [hatch, coupe, pickup, baja, cargo] {
+            assert!(
+                rw.completed && rw.stations_cleared == 6,
+                "Expected real-world reference vehicle {} to complete all 6 stations, got: {:?}",
+                rw.name,
+                rw
+            );
+            assert_eq!(
+                rw.broken_struts, 0,
+                "Real-world reference vehicle {} should not fracture its chassis on the proving circuit!",
+                rw.name
+            );
+        }
+
+        // Physical differentiation checks across the real-world & extreme designs:
+        // 1) Low-clearance street cars (Hatch / Coupe) scrape their belly on Station 2's 0.27m rock breakover ledge
+        //    more than high-clearance 4x4 Pickup & Baja Trophy Buggy!
+        assert!(
+            hatch.belly_scrape_ticks + coupe.belly_scrape_ticks > pickup.belly_scrape_ticks + baja.belly_scrape_ticks,
+            "Street cars should scrape belly more than off-road trucks: hatch={}, coupe={}, pickup={}, baja={}",
+            hatch.belly_scrape_ticks,
+            coupe.belly_scrape_ticks,
+            pickup.belly_scrape_ticks,
+            baja.belly_scrape_ticks
+        );
+
+        // 2) Unbraced Cantilever Noodle suffers far higher peak beam stress (or bends/snaps!) than triangulated Baja Buggy!
+        assert!(
+            noodle.peak_stress_pct > baja.peak_stress_pct + 20.0 || noodle.broken_struts > 0 || noodle.permanently_bent,
+            "Cantilever Noodle ({:.0}%) should experience far higher frame stress/damage than triangulated Baja Buggy ({:.0}%)",
+            noodle.peak_stress_pct,
+            baja.peak_stress_pct
+        );
+
+        // 3) Top-heavy 2.5m Stilt Tower rolls further / tips on the Camber Wall & Moose Chicane than planted Compact Hatch!
+        assert!(
+            stilt.peak_roll_deg > hatch.peak_roll_deg + 8.0 || !stilt.completed,
+            "2.5m Stilt Tower (roll {:.1}°, completed={}) should tip/roll much more than Compact Hatch (roll {:.1}°)",
+            stilt.peak_roll_deg,
+            stilt.completed,
+            hatch.peak_roll_deg
         );
     }
 }

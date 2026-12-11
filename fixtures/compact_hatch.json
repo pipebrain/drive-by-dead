@@ -1,0 +1,241 @@
+{
+  "schema_version": 2,
+  "name": "Compact FWD Hatch",
+  "symmetry_x": true,
+  "nodes": [
+    {
+      "id": 1,
+      "pos": [
+        0.0,
+        0.5,
+        0.0
+      ]
+    },
+    {
+      "id": 2,
+      "pos": [
+        0.0,
+        0.5,
+        -1.0
+      ]
+    },
+    {
+      "id": 3,
+      "pos": [
+        0.0,
+        0.5,
+        1.25
+      ]
+    },
+    {
+      "id": 4,
+      "pos": [
+        -0.75,
+        0.75,
+        -1.25
+      ]
+    },
+    {
+      "id": 5,
+      "pos": [
+        0.75,
+        0.75,
+        -1.25
+      ]
+    },
+    {
+      "id": 6,
+      "pos": [
+        -0.75,
+        0.75,
+        1.25
+      ]
+    },
+    {
+      "id": 7,
+      "pos": [
+        0.75,
+        0.75,
+        1.25
+      ]
+    },
+    {
+      "id": 8,
+      "pos": [
+        0.0,
+        1.25,
+        0.25
+      ]
+    }
+  ],
+  "struts": [
+    {
+      "id": 10,
+      "a": 2,
+      "b": 1
+    },
+    {
+      "id": 11,
+      "a": 1,
+      "b": 3
+    },
+    {
+      "id": 12,
+      "a": 2,
+      "b": 4
+    },
+    {
+      "id": 13,
+      "a": 2,
+      "b": 5
+    },
+    {
+      "id": 14,
+      "a": 4,
+      "b": 5
+    },
+    {
+      "id": 15,
+      "a": 3,
+      "b": 6
+    },
+    {
+      "id": 16,
+      "a": 3,
+      "b": 7
+    },
+    {
+      "id": 17,
+      "a": 6,
+      "b": 7
+    },
+    {
+      "id": 18,
+      "a": 4,
+      "b": 6
+    },
+    {
+      "id": 19,
+      "a": 5,
+      "b": 7
+    },
+    {
+      "id": 20,
+      "a": 1,
+      "b": 4
+    },
+    {
+      "id": 21,
+      "a": 1,
+      "b": 5
+    },
+    {
+      "id": 22,
+      "a": 1,
+      "b": 8
+    },
+    {
+      "id": 23,
+      "a": 2,
+      "b": 8
+    },
+    {
+      "id": 24,
+      "a": 3,
+      "b": 8
+    },
+    {
+      "id": 25,
+      "a": 6,
+      "b": 8
+    },
+    {
+      "id": 26,
+      "a": 7,
+      "b": 8
+    }
+  ],
+  "mounts": [
+    {
+      "id": 30,
+      "node_id": 1,
+      "kind": "cab"
+    },
+    {
+      "id": 31,
+      "node_id": 2,
+      "kind": "motor"
+    }
+  ],
+  "wheels": [
+    {
+      "id": 40,
+      "node_id": 4,
+      "size": "small",
+      "tire": "pneumatic",
+      "suspension": "coilover"
+    },
+    {
+      "id": 41,
+      "node_id": 5,
+      "size": "small",
+      "tire": "pneumatic",
+      "suspension": "coilover"
+    },
+    {
+      "id": 42,
+      "node_id": 6,
+      "size": "small",
+      "tire": "pneumatic",
+      "suspension": "trailing_arm"
+    },
+    {
+      "id": 43,
+      "node_id": 7,
+      "size": "small",
+      "tire": "pneumatic",
+      "suspension": "trailing_arm"
+    }
+  ],
+  "chains": [
+    {
+      "motor_id": 31,
+      "wheel_id": 40,
+      "reversed": false
+    },
+    {
+      "motor_id": 31,
+      "wheel_id": 41,
+      "reversed": false
+    }
+  ],
+  "steer_rods": [
+    {
+      "wheel_id": 40,
+      "inverted": false
+    },
+    {
+      "wheel_id": 41,
+      "inverted": false
+    }
+  ],
+  "tracks": [],
+  "cockpit": {
+    "slots": [
+      "biostasis_pod",
+      "radar_hex",
+      "workbench",
+      "panic_box",
+      "empty"
+    ]
+  },
+  "tuning": {
+    "diff": "open",
+    "spring_scale": 1.05,
+    "damping_scale": 1.05,
+    "grip_scale": 1.08,
+    "frame_flex": true,
+    "allow_fracture": true,
+    "weld_toughness": 1.0
+  }
+}

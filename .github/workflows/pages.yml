@@ -33,7 +33,7 @@ jobs:
         run: curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
 
       - name: Run dbd-core unit and physics acceptance tests
-        run: cargo test -p dbd-core
+        run: cargo test --release -p dbd-core
 
       - name: Build dbd-wasm WebAssembly bundle
         run: |

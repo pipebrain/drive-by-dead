@@ -1,0 +1,279 @@
+{
+  "schema_version": 2,
+  "name": "RWD Muscle Coupe",
+  "symmetry_x": true,
+  "nodes": [
+    {
+      "id": 1,
+      "pos": [
+        0.0,
+        0.5,
+        0.25
+      ]
+    },
+    {
+      "id": 2,
+      "pos": [
+        -0.25,
+        0.5,
+        -0.75
+      ]
+    },
+    {
+      "id": 3,
+      "pos": [
+        0.25,
+        0.5,
+        -0.75
+      ]
+    },
+    {
+      "id": 4,
+      "pos": [
+        0.0,
+        0.5,
+        1.25
+      ]
+    },
+    {
+      "id": 5,
+      "pos": [
+        -0.75,
+        0.75,
+        -1.5
+      ]
+    },
+    {
+      "id": 6,
+      "pos": [
+        0.75,
+        0.75,
+        -1.5
+      ]
+    },
+    {
+      "id": 7,
+      "pos": [
+        -0.75,
+        1.0,
+        1.25
+      ]
+    },
+    {
+      "id": 8,
+      "pos": [
+        0.75,
+        1.0,
+        1.25
+      ]
+    },
+    {
+      "id": 9,
+      "pos": [
+        0.0,
+        1.25,
+        0.25
+      ]
+    }
+  ],
+  "struts": [
+    {
+      "id": 10,
+      "a": 2,
+      "b": 3
+    },
+    {
+      "id": 11,
+      "a": 2,
+      "b": 1
+    },
+    {
+      "id": 12,
+      "a": 3,
+      "b": 1
+    },
+    {
+      "id": 13,
+      "a": 1,
+      "b": 4
+    },
+    {
+      "id": 14,
+      "a": 2,
+      "b": 5
+    },
+    {
+      "id": 15,
+      "a": 3,
+      "b": 6
+    },
+    {
+      "id": 16,
+      "a": 5,
+      "b": 6
+    },
+    {
+      "id": 17,
+      "a": 4,
+      "b": 7
+    },
+    {
+      "id": 18,
+      "a": 4,
+      "b": 8
+    },
+    {
+      "id": 19,
+      "a": 7,
+      "b": 8
+    },
+    {
+      "id": 20,
+      "a": 5,
+      "b": 7
+    },
+    {
+      "id": 21,
+      "a": 6,
+      "b": 8
+    },
+    {
+      "id": 22,
+      "a": 1,
+      "b": 9
+    },
+    {
+      "id": 23,
+      "a": 2,
+      "b": 9
+    },
+    {
+      "id": 24,
+      "a": 3,
+      "b": 9
+    },
+    {
+      "id": 25,
+      "a": 7,
+      "b": 9
+    },
+    {
+      "id": 26,
+      "a": 8,
+      "b": 9
+    },
+    {
+      "id": 27,
+      "a": 5,
+      "b": 9
+    },
+    {
+      "id": 28,
+      "a": 6,
+      "b": 9
+    },
+    {
+      "id": 29,
+      "a": 1,
+      "b": 5
+    },
+    {
+      "id": 48,
+      "a": 1,
+      "b": 6
+    },
+    {
+      "id": 49,
+      "a": 4,
+      "b": 9
+    }
+  ],
+  "mounts": [
+    {
+      "id": 30,
+      "node_id": 1,
+      "kind": "cab"
+    },
+    {
+      "id": 31,
+      "node_id": 2,
+      "kind": "motor"
+    },
+    {
+      "id": 32,
+      "node_id": 3,
+      "kind": "motor"
+    }
+  ],
+  "wheels": [
+    {
+      "id": 40,
+      "node_id": 5,
+      "size": "small",
+      "tire": "pneumatic",
+      "suspension": "coilover"
+    },
+    {
+      "id": 41,
+      "node_id": 6,
+      "size": "small",
+      "tire": "pneumatic",
+      "suspension": "coilover"
+    },
+    {
+      "id": 42,
+      "node_id": 7,
+      "size": "standard",
+      "tire": "pneumatic",
+      "suspension": "live_axle"
+    },
+    {
+      "id": 43,
+      "node_id": 8,
+      "size": "standard",
+      "tire": "pneumatic",
+      "suspension": "live_axle"
+    }
+  ],
+  "chains": [
+    {
+      "motor_id": 31,
+      "wheel_id": 42,
+      "reversed": false
+    },
+    {
+      "motor_id": 32,
+      "wheel_id": 43,
+      "reversed": false
+    }
+  ],
+  "steer_rods": [
+    {
+      "wheel_id": 40,
+      "inverted": false
+    },
+    {
+      "wheel_id": 41,
+      "inverted": false
+    }
+  ],
+  "tracks": [],
+  "cockpit": {
+    "slots": [
+      "biostasis_pod",
+      "radar_hex",
+      "workbench",
+      "panic_box",
+      "empty"
+    ]
+  },
+  "tuning": {
+    "diff": "limited_slip",
+    "spring_scale": 1.25,
+    "damping_scale": 1.2,
+    "grip_scale": 1.06,
+    "frame_flex": true,
+    "allow_fracture": true,
+    "weld_toughness": 1.0
+  }
+}

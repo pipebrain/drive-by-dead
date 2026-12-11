@@ -221,7 +221,7 @@ impl FrameFlexSolver {
         let mut moments = vec![Vec3::ZERO; n_len];
         let mut any_newly_broken = false;
 
-        // Pre-map strut endpoint indices for fast inner loop
+        // Pre-map strut endpoint indices and check which struts belong to a closed structural triangle!
         let endpoints: Vec<Option<(usize, usize)>> = bp
             .struts
             .iter()
@@ -229,6 +229,24 @@ impl FrameFlexSolver {
                 let ia = self.nodes.iter().position(|n| n.node_id == s.a)?;
                 let ib = self.nodes.iter().position(|n| n.node_id == s.b)?;
                 Some((ia, ib))
+            })
+            .collect();
+
+        let mut adj = vec![vec![false; n_len]; n_len];
+        for (si, ep) in endpoints.iter().enumerate() {
+            if self.struts.get(si).map(|s| s.broken).unwrap_or(true) {
+                continue;
+            }
+            if let Some((ia, ib)) = *ep {
+                adj[ia][ib] = true;
+                adj[ib][ia] = true;
+            }
+        }
+        let in_triangle: Vec<bool> = endpoints
+            .iter()
+            .map(|ep| {
+                let Some((ia, ib)) = *ep else { return false };
+                (0..n_len).any(|k| k != ia && k != ib && adj[ia][k] && adj[ib][k])
             })
             .collect();
 
@@ -302,10 +320,15 @@ impl FrameFlexSolver {
                 moments[ia] += m_couple + m_diff;
                 moments[ib] += m_couple - m_diff;
 
-                // 3. Combined Fiber Stress (Axial + Peak Root Bending + Torsion) on final substep
+                // 3. Combined Fiber Stress (Axial + Peak Root Bending + Torsion) on final substep.
+                // Closed structural triangles carry load primarily as axial truss force with gusseted
+                // secondary-bending relief, whereas unbraced cantilevers take 100% root bending stress!
                 if sub + 1 == SUBSTEPS {
-                    let peak_moment_nm = (m_couple.length() + m_diff.length()).max(f_shear.length() * l0 * 0.5);
-                    let torsion_nm = (twist_angle * k_twist).abs();
+                    let bend_relief = if in_triangle[si] { 0.28 } else { 1.0 };
+                    let peak_moment_nm = ((m_couple.length() + m_diff.length())
+                        .max(f_shear.length() * l0 * 0.5))
+                        * bend_relief;
+                    let torsion_nm = (twist_angle * k_twist).abs() * bend_relief;
                     let sigma_pa = (f_axial_scalar.abs() / SECTION_AREA_M2)
                         + (peak_moment_nm / SECTION_MODULUS_BEND_M3)
                         + (torsion_nm / SECTION_MODULUS_TORSION_M3);

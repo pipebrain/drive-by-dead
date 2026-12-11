@@ -935,10 +935,16 @@ impl Blueprint {
                 FrameStrut { id: 15, a: 3, b: 7 },
                 FrameStrut { id: 16, a: 4, b: 6 },
                 FrameStrut { id: 17, a: 5, b: 7 },
-                // Triangulated spine kingpost truss
+                // Triangulated spine kingpost truss + front/rear shock-tower ties so jumps don't snap outriggers!
                 FrameStrut { id: 18, a: 1, b: 8 },
                 FrameStrut { id: 19, a: 2, b: 8 },
                 FrameStrut { id: 20, a: 3, b: 8 },
+                FrameStrut { id: 40, a: 4, b: 5 },
+                FrameStrut { id: 41, a: 6, b: 7 },
+                FrameStrut { id: 42, a: 4, b: 8 },
+                FrameStrut { id: 43, a: 5, b: 8 },
+                FrameStrut { id: 44, a: 6, b: 8 },
+                FrameStrut { id: 45, a: 7, b: 8 },
             ],
             mounts: vec![
                 PartMount { id: 21, node_id: 1, kind: MountKind::Cab },
@@ -981,12 +987,17 @@ impl Blueprint {
             struts: vec![
                 FrameStrut { id: 10, a: 1, b: 2 },
                 FrameStrut { id: 11, a: 1, b: 3 },
-                FrameStrut { id: 12, a: 2, b: 4 },
-                FrameStrut { id: 13, a: 2, b: 5 },
-                FrameStrut { id: 14, a: 2, b: 6 },
-                FrameStrut { id: 15, a: 2, b: 7 },
-                FrameStrut { id: 16, a: 4, b: 6 },
-                FrameStrut { id: 17, a: 5, b: 7 },
+                FrameStrut { id: 12, a: 2, b: 3 },
+                FrameStrut { id: 13, a: 2, b: 4 },
+                FrameStrut { id: 14, a: 2, b: 5 },
+                FrameStrut { id: 15, a: 2, b: 6 },
+                FrameStrut { id: 16, a: 2, b: 7 },
+                FrameStrut { id: 17, a: 4, b: 6 },
+                FrameStrut { id: 18, a: 5, b: 7 },
+                FrameStrut { id: 19, a: 4, b: 5 },
+                FrameStrut { id: 20, a: 6, b: 7 },
+                FrameStrut { id: 21, a: 1, b: 4 },
+                FrameStrut { id: 22, a: 1, b: 5 },
             ],
             mounts: vec![
                 PartMount { id: 20, node_id: 1, kind: MountKind::Cab },
@@ -1030,6 +1041,7 @@ impl Blueprint {
                 FrameNode { id: 7, pos: [1.00, 0.75, 0.50] },
                 FrameNode { id: 8, pos: [-1.00, 0.75, 2.00] },
                 FrameNode { id: 9, pos: [1.00, 0.75, 2.00] },
+                FrameNode { id: 100, pos: [0.0, 1.50, 0.50] }, // Headache-rack kingpost so half-track bed has 3D truss depth!
             ],
             struts: vec![
                 FrameStrut { id: 10, a: 2, b: 1 },
@@ -1043,6 +1055,15 @@ impl Blueprint {
                 FrameStrut { id: 18, a: 6, b: 8 },
                 FrameStrut { id: 19, a: 7, b: 9 },
                 FrameStrut { id: 20, a: 4, b: 5 }, // Solid front axle cross-member
+                FrameStrut { id: 50, a: 6, b: 7 },
+                FrameStrut { id: 51, a: 8, b: 9 },
+                FrameStrut { id: 52, a: 1, b: 100 },
+                FrameStrut { id: 53, a: 2, b: 100 },
+                FrameStrut { id: 54, a: 3, b: 100 },
+                FrameStrut { id: 55, a: 4, b: 100 },
+                FrameStrut { id: 56, a: 5, b: 100 },
+                FrameStrut { id: 57, a: 8, b: 100 },
+                FrameStrut { id: 58, a: 9, b: 100 },
             ],
             mounts: vec![
                 PartMount { id: 21, node_id: 1, kind: MountKind::Cab },
@@ -1143,37 +1164,49 @@ impl Blueprint {
             name: "Sidecar Dragster".into(),
             symmetry_x: false,
             nodes: vec![
-                FrameNode { id: 1, pos: [-1.25, 0.75, 0.25] },
-                FrameNode { id: 2, pos: [0.25, 1.00, -0.50] },
-                FrameNode { id: 3, pos: [1.00, 0.75, 0.25] },
-                FrameNode { id: 4, pos: [0.0, 0.50, -2.25] },
-                FrameNode { id: 5, pos: [-1.25, 1.00, 1.75] },
-                FrameNode { id: 6, pos: [1.25, 1.00, 1.75] },
+                FrameNode { id: 1, pos: [-1.25, 0.75, 0.25] },   // Left-slung Sidecar Biostasis Cab!
+                FrameNode { id: 2, pos: [0.25, 0.75, -0.25] },   // Offset main dragster motor spine
+                FrameNode { id: 3, pos: [0.75, 0.75, 0.50] },    // Right-side counterweight rail
+                FrameNode { id: 4, pos: [0.25, 0.50, -2.00] },   // Front dragster nose fork
+                FrameNode { id: 5, pos: [-0.75, 1.00, 1.75] },   // Left rear Monster slick perch
+                FrameNode { id: 6, pos: [1.25, 1.00, 1.75] },    // Right rear Monster slick perch
+                FrameNode { id: 7, pos: [-1.50, 0.50, -0.50] },  // Outboard sidecar outrigger wheel!
             ],
             struts: vec![
                 FrameStrut { id: 10, a: 1, b: 2 },
                 FrameStrut { id: 11, a: 2, b: 3 },
-                FrameStrut { id: 12, a: 2, b: 4 },
-                FrameStrut { id: 13, a: 1, b: 4 },
-                FrameStrut { id: 14, a: 1, b: 5 },
-                FrameStrut { id: 15, a: 3, b: 6 },
-                FrameStrut { id: 16, a: 5, b: 6 },
+                FrameStrut { id: 12, a: 1, b: 3 },
+                FrameStrut { id: 13, a: 2, b: 4 },
+                FrameStrut { id: 14, a: 1, b: 4 },
+                FrameStrut { id: 15, a: 1, b: 7 },
+                FrameStrut { id: 16, a: 4, b: 7 },
+                FrameStrut { id: 17, a: 2, b: 7 },
+                FrameStrut { id: 18, a: 1, b: 5 },
+                FrameStrut { id: 19, a: 2, b: 5 },
+                FrameStrut { id: 20, a: 3, b: 6 },
+                FrameStrut { id: 21, a: 2, b: 6 },
+                FrameStrut { id: 22, a: 5, b: 6 },
+                FrameStrut { id: 23, a: 7, b: 5 },
             ],
             mounts: vec![
-                PartMount { id: 20, node_id: 1, kind: MountKind::Cab },
-                PartMount { id: 21, node_id: 2, kind: MountKind::Motor },
-                PartMount { id: 22, node_id: 3, kind: MountKind::Weight },
+                PartMount { id: 24, node_id: 1, kind: MountKind::Cab },
+                PartMount { id: 25, node_id: 2, kind: MountKind::Motor },
+                PartMount { id: 26, node_id: 7, kind: MountKind::Weight },
             ],
             wheels: vec![
                 WheelMount { id: 30, node_id: 4, size: WheelSize::Small, tire: TireKind::Pneumatic, suspension: SuspensionKind::Coilover },
                 WheelMount { id: 31, node_id: 5, size: WheelSize::Monster, tire: TireKind::Pneumatic, suspension: SuspensionKind::TrailingArm },
                 WheelMount { id: 32, node_id: 6, size: WheelSize::Monster, tire: TireKind::Pneumatic, suspension: SuspensionKind::TrailingArm },
+                WheelMount { id: 33, node_id: 7, size: WheelSize::Small, tire: TireKind::Pneumatic, suspension: SuspensionKind::Coilover },
             ],
             chains: vec![
-                DriveChain { motor_id: 21, wheel_id: 31, reversed: false },
-                DriveChain { motor_id: 21, wheel_id: 32, reversed: false },
+                DriveChain { motor_id: 25, wheel_id: 31, reversed: false },
+                DriveChain { motor_id: 25, wheel_id: 32, reversed: false },
             ],
-            steer_rods: vec![SteerRod { wheel_id: 30, inverted: false }],
+            steer_rods: vec![
+                SteerRod { wheel_id: 30, inverted: false },
+                SteerRod { wheel_id: 33, inverted: false },
+            ],
             tracks: vec![],
             cockpit: CockpitLayout::default(),
             tuning: PhysicsTuning::default(),
@@ -1240,5 +1273,422 @@ impl Blueprint {
             cockpit: CockpitLayout::default(),
             tuning: PhysicsTuning::default(),
         }
+    }
+
+    // --- Real-World Reference Vehicle Approximations (Standardized Proving-Ground Fleet) ---
+
+    /// R1. "Compact FWD Hatch" — Civic / Golf GTI approximation:
+    /// Short 2.50m wheelbase, nose-heavy transverse front engine, Front-Wheel Drive (FWD) + Open Diff,
+    /// MacPherson front Coilovers / rear Trailing Arms, low ~0.21m street ground clearance.
+    pub fn preset_compact_hatch() -> Self {
+        Self {
+            schema_version: SCHEMA_VERSION,
+            name: "Compact FWD Hatch".into(),
+            symmetry_x: true,
+            nodes: vec![
+                FrameNode { id: 1, pos: [0.0, 0.50, 0.0] },      // Low unibody cabin floor
+                FrameNode { id: 2, pos: [0.0, 0.50, -1.00] },    // Transverse front engine cradle
+                FrameNode { id: 3, pos: [0.0, 0.50, 1.25] },     // Rear hatch floor pan
+                FrameNode { id: 4, pos: [-0.75, 0.75, -1.25] },  // FL MacPherson strut tower
+                FrameNode { id: 5, pos: [0.75, 0.75, -1.25] },   // FR MacPherson strut tower
+                FrameNode { id: 6, pos: [-0.75, 0.75, 1.25] },   // RL trailing-arm tower
+                FrameNode { id: 7, pos: [0.75, 0.75, 1.25] },    // RR trailing-arm tower
+                FrameNode { id: 8, pos: [0.0, 1.25, 0.25] },     // Unibody roof greenhouse crown
+            ],
+            struts: vec![
+                FrameStrut { id: 10, a: 2, b: 1 },
+                FrameStrut { id: 11, a: 1, b: 3 },
+                FrameStrut { id: 12, a: 2, b: 4 },
+                FrameStrut { id: 13, a: 2, b: 5 },
+                FrameStrut { id: 14, a: 4, b: 5 },
+                FrameStrut { id: 15, a: 3, b: 6 },
+                FrameStrut { id: 16, a: 3, b: 7 },
+                FrameStrut { id: 17, a: 6, b: 7 },
+                FrameStrut { id: 18, a: 4, b: 6 },
+                FrameStrut { id: 19, a: 5, b: 7 },
+                FrameStrut { id: 20, a: 1, b: 4 },
+                FrameStrut { id: 21, a: 1, b: 5 },
+                FrameStrut { id: 22, a: 1, b: 8 },
+                FrameStrut { id: 23, a: 2, b: 8 },
+                FrameStrut { id: 24, a: 3, b: 8 },
+                FrameStrut { id: 25, a: 6, b: 8 },
+                FrameStrut { id: 26, a: 7, b: 8 },
+            ],
+            mounts: vec![
+                PartMount { id: 30, node_id: 1, kind: MountKind::Cab },
+                PartMount { id: 31, node_id: 2, kind: MountKind::Motor },
+            ],
+            wheels: vec![
+                WheelMount { id: 40, node_id: 4, size: WheelSize::Small, tire: TireKind::Pneumatic, suspension: SuspensionKind::Coilover },
+                WheelMount { id: 41, node_id: 5, size: WheelSize::Small, tire: TireKind::Pneumatic, suspension: SuspensionKind::Coilover },
+                WheelMount { id: 42, node_id: 6, size: WheelSize::Small, tire: TireKind::Pneumatic, suspension: SuspensionKind::TrailingArm },
+                WheelMount { id: 43, node_id: 7, size: WheelSize::Small, tire: TireKind::Pneumatic, suspension: SuspensionKind::TrailingArm },
+            ],
+            chains: vec![
+                // True FWD: Front wheels both steer AND pull!
+                DriveChain { motor_id: 31, wheel_id: 40, reversed: false },
+                DriveChain { motor_id: 31, wheel_id: 41, reversed: false },
+            ],
+            steer_rods: vec![
+                SteerRod { wheel_id: 40, inverted: false },
+                SteerRod { wheel_id: 41, inverted: false },
+            ],
+            tracks: vec![],
+            cockpit: CockpitLayout::default(),
+            tuning: PhysicsTuning {
+                diff: DiffKind::Open,
+                spring_scale: 1.05,
+                damping_scale: 1.05,
+                grip_scale: 1.08,
+                ..PhysicsTuning::default()
+            },
+        }
+    }
+
+    /// R2. "RWD Muscle Coupe" — Mustang GT / 240SX approximation:
+    /// 2.75m wheelbase, twin front V-motors under a long hood, Rear-Wheel Drive (RWD) + Clutch LSD,
+    /// front Coilovers + solid Live-Axle rear with Anti-Roll Bar, firm sport suspension.
+    pub fn preset_muscle_coupe() -> Self {
+        Self {
+            schema_version: SCHEMA_VERSION,
+            name: "RWD Muscle Coupe".into(),
+            symmetry_x: true,
+            nodes: vec![
+                FrameNode { id: 1, pos: [0.0, 0.50, 0.25] },     // Set-back coupe cabin floor
+                FrameNode { id: 2, pos: [-0.25, 0.50, -0.75] },  // Left front V-motor bank
+                FrameNode { id: 3, pos: [0.25, 0.50, -0.75] },   // Right front V-motor bank
+                FrameNode { id: 4, pos: [0.0, 0.50, 1.25] },     // Rear diff & trunk subframe
+                FrameNode { id: 5, pos: [-0.75, 0.75, -1.50] },  // FL sport strut tower
+                FrameNode { id: 6, pos: [0.75, 0.75, -1.50] },   // FR sport strut tower
+                FrameNode { id: 7, pos: [-0.75, 1.00, 1.25] },   // RL live-axle spring perch (big rear slicks!)
+                FrameNode { id: 8, pos: [0.75, 1.00, 1.25] },    // RR live-axle spring perch
+                FrameNode { id: 9, pos: [0.0, 1.25, 0.25] },     // Fastback roof hoop
+            ],
+            struts: vec![
+                FrameStrut { id: 10, a: 2, b: 3 },
+                FrameStrut { id: 11, a: 2, b: 1 },
+                FrameStrut { id: 12, a: 3, b: 1 },
+                FrameStrut { id: 13, a: 1, b: 4 },
+                FrameStrut { id: 14, a: 2, b: 5 },
+                FrameStrut { id: 15, a: 3, b: 6 },
+                FrameStrut { id: 16, a: 5, b: 6 },
+                FrameStrut { id: 17, a: 4, b: 7 },
+                FrameStrut { id: 18, a: 4, b: 8 },
+                FrameStrut { id: 19, a: 7, b: 8 },
+                FrameStrut { id: 20, a: 5, b: 7 },
+                FrameStrut { id: 21, a: 6, b: 8 },
+                FrameStrut { id: 22, a: 1, b: 9 },
+                FrameStrut { id: 23, a: 2, b: 9 },
+                FrameStrut { id: 24, a: 3, b: 9 },
+                FrameStrut { id: 25, a: 7, b: 9 },
+                FrameStrut { id: 26, a: 8, b: 9 },
+                // Monte Carlo front shock-tower export braces & trunk gusset!
+                FrameStrut { id: 27, a: 5, b: 9 },
+                FrameStrut { id: 28, a: 6, b: 9 },
+                FrameStrut { id: 29, a: 1, b: 5 },
+                FrameStrut { id: 48, a: 1, b: 6 },
+                FrameStrut { id: 49, a: 4, b: 9 },
+            ],
+            mounts: vec![
+                PartMount { id: 30, node_id: 1, kind: MountKind::Cab },
+                PartMount { id: 31, node_id: 2, kind: MountKind::Motor },
+                PartMount { id: 32, node_id: 3, kind: MountKind::Motor },
+            ],
+            wheels: vec![
+                WheelMount { id: 40, node_id: 5, size: WheelSize::Small, tire: TireKind::Pneumatic, suspension: SuspensionKind::Coilover },
+                WheelMount { id: 41, node_id: 6, size: WheelSize::Small, tire: TireKind::Pneumatic, suspension: SuspensionKind::Coilover },
+                WheelMount { id: 42, node_id: 7, size: WheelSize::Standard, tire: TireKind::Pneumatic, suspension: SuspensionKind::LiveAxle },
+                WheelMount { id: 43, node_id: 8, size: WheelSize::Standard, tire: TireKind::Pneumatic, suspension: SuspensionKind::LiveAxle },
+            ],
+            chains: vec![
+                DriveChain { motor_id: 31, wheel_id: 42, reversed: false },
+                DriveChain { motor_id: 32, wheel_id: 43, reversed: false },
+            ],
+            steer_rods: vec![
+                SteerRod { wheel_id: 40, inverted: false },
+                SteerRod { wheel_id: 41, inverted: false },
+            ],
+            tracks: vec![],
+            cockpit: CockpitLayout::default(),
+            tuning: PhysicsTuning {
+                diff: DiffKind::LimitedSlip,
+                spring_scale: 1.25,
+                damping_scale: 1.20,
+                grip_scale: 1.06,
+                ..PhysicsTuning::default()
+            },
+        }
+    }
+
+    /// R3. "4x4 Off-Road Pickup" — Toyota Hilux / Ford Bronco approximation:
+    /// 3.00m wheelbase, wide 2.00m hub track, body-on-frame ladder truss + transfer-case belly skid,
+    /// solid Live Axles front & rear, Locked 4WD drivetrain, 200 kg bed cargo load, high ~0.45m clearance.
+    pub fn preset_pickup_4x4() -> Self {
+        Self {
+            schema_version: SCHEMA_VERSION,
+            name: "4x4 Off-Road Pickup".into(),
+            symmetry_x: true,
+            nodes: vec![
+                FrameNode { id: 1, pos: [0.0, 0.75, -0.25] },    // High cab frame mount
+                FrameNode { id: 2, pos: [0.0, 0.75, -1.25] },    // Front longitudinal motor mount
+                FrameNode { id: 3, pos: [0.0, 0.75, 1.25] },     // Pickup bed payload floor
+                FrameNode { id: 4, pos: [-1.00, 0.75, -1.50] },  // FL solid-axle hanger
+                FrameNode { id: 5, pos: [1.00, 0.75, -1.50] },   // FR solid-axle hanger
+                FrameNode { id: 6, pos: [-1.00, 0.75, 1.50] },   // RL solid-axle hanger
+                FrameNode { id: 7, pos: [1.00, 0.75, 1.50] },    // RR solid-axle hanger
+                FrameNode { id: 8, pos: [0.0, 1.50, 0.25] },     // Pickup bed rollbar / headache rack
+                FrameNode { id: 9, pos: [0.0, 0.50, 0.0] },      // Transfer-case belly skid truss
+            ],
+            struts: vec![
+                FrameStrut { id: 10, a: 2, b: 1 },
+                FrameStrut { id: 11, a: 1, b: 3 },
+                FrameStrut { id: 12, a: 2, b: 4 },
+                FrameStrut { id: 13, a: 2, b: 5 },
+                FrameStrut { id: 14, a: 4, b: 5 },
+                FrameStrut { id: 15, a: 3, b: 6 },
+                FrameStrut { id: 16, a: 3, b: 7 },
+                FrameStrut { id: 17, a: 6, b: 7 },
+                FrameStrut { id: 18, a: 4, b: 6 },
+                FrameStrut { id: 19, a: 5, b: 7 },
+                FrameStrut { id: 20, a: 1, b: 8 },
+                FrameStrut { id: 21, a: 2, b: 8 },
+                FrameStrut { id: 22, a: 3, b: 8 },
+                FrameStrut { id: 23, a: 6, b: 8 },
+                FrameStrut { id: 24, a: 7, b: 8 },
+                FrameStrut { id: 60, a: 4, b: 8 },
+                FrameStrut { id: 61, a: 5, b: 8 },
+                FrameStrut { id: 25, a: 9, b: 1 },
+                FrameStrut { id: 26, a: 9, b: 2 },
+                FrameStrut { id: 27, a: 9, b: 3 },
+                FrameStrut { id: 28, a: 9, b: 4 },
+                FrameStrut { id: 29, a: 9, b: 5 },
+            ],
+            mounts: vec![
+                PartMount { id: 30, node_id: 1, kind: MountKind::Cab },
+                PartMount { id: 31, node_id: 2, kind: MountKind::Motor },
+                PartMount { id: 32, node_id: 3, kind: MountKind::Weight },
+            ],
+            wheels: vec![
+                WheelMount { id: 40, node_id: 4, size: WheelSize::Standard, tire: TireKind::Pneumatic, suspension: SuspensionKind::LiveAxle },
+                WheelMount { id: 41, node_id: 5, size: WheelSize::Standard, tire: TireKind::Pneumatic, suspension: SuspensionKind::LiveAxle },
+                WheelMount { id: 42, node_id: 6, size: WheelSize::Standard, tire: TireKind::Pneumatic, suspension: SuspensionKind::LiveAxle },
+                WheelMount { id: 43, node_id: 7, size: WheelSize::Standard, tire: TireKind::Pneumatic, suspension: SuspensionKind::LiveAxle },
+            ],
+            chains: vec![
+                DriveChain { motor_id: 31, wheel_id: 40, reversed: false },
+                DriveChain { motor_id: 31, wheel_id: 41, reversed: false },
+                DriveChain { motor_id: 31, wheel_id: 42, reversed: false },
+                DriveChain { motor_id: 31, wheel_id: 43, reversed: false },
+            ],
+            steer_rods: vec![
+                SteerRod { wheel_id: 40, inverted: false },
+                SteerRod { wheel_id: 41, inverted: false },
+            ],
+            tracks: vec![],
+            cockpit: CockpitLayout::default(),
+            tuning: PhysicsTuning {
+                diff: DiffKind::Locked,
+                spring_scale: 1.05,
+                damping_scale: 1.10,
+                grip_scale: 1.10,
+                ..PhysicsTuning::default()
+            },
+        }
+    }
+
+    /// R4. "Baja Trophy Buggy" — Score Baja 1000 Desert Prerunner approximation:
+    /// Full 3D chromoly spaceframe roll-cage, ultra-wide 2.50m stance on 3D Monster balloon tires,
+    /// plush long-travel Coilovers + rear Trailing Arms, mid-rear twin motors + LSD.
+    pub fn preset_baja_buggy() -> Self {
+        Self {
+            schema_version: SCHEMA_VERSION,
+            name: "Baja Trophy Buggy".into(),
+            symmetry_x: true,
+            nodes: vec![
+                FrameNode { id: 1, pos: [0.0, 0.75, -0.25] },    // Center cockpit cradle
+                FrameNode { id: 2, pos: [-0.50, 0.75, 1.00] },   // Mid-rear motor L
+                FrameNode { id: 3, pos: [0.50, 0.75, 1.00] },    // Mid-rear motor R
+                FrameNode { id: 4, pos: [-1.25, 1.00, -1.50] },  // FL long-travel A-arm tower
+                FrameNode { id: 5, pos: [1.25, 1.00, -1.50] },   // FR long-travel A-arm tower
+                FrameNode { id: 6, pos: [-1.25, 1.00, 1.50] },   // RL desert trailing-arm mount
+                FrameNode { id: 7, pos: [1.25, 1.00, 1.50] },    // RR desert trailing-arm mount
+                FrameNode { id: 8, pos: [0.0, 1.75, 0.0] },      // Desert roll-cage apex
+            ],
+            struts: vec![
+                FrameStrut { id: 10, a: 1, b: 2 },
+                FrameStrut { id: 11, a: 1, b: 3 },
+                FrameStrut { id: 12, a: 2, b: 3 },
+                FrameStrut { id: 13, a: 1, b: 4 },
+                FrameStrut { id: 14, a: 1, b: 5 },
+                FrameStrut { id: 15, a: 4, b: 5 },
+                FrameStrut { id: 16, a: 2, b: 6 },
+                FrameStrut { id: 17, a: 3, b: 7 },
+                FrameStrut { id: 18, a: 6, b: 7 },
+                FrameStrut { id: 19, a: 4, b: 6 },
+                FrameStrut { id: 20, a: 5, b: 7 },
+                FrameStrut { id: 21, a: 1, b: 8 },
+                FrameStrut { id: 22, a: 4, b: 8 },
+                FrameStrut { id: 23, a: 5, b: 8 },
+                FrameStrut { id: 24, a: 6, b: 8 },
+                FrameStrut { id: 25, a: 7, b: 8 },
+                FrameStrut { id: 26, a: 2, b: 8 },
+                FrameStrut { id: 27, a: 3, b: 8 },
+            ],
+            mounts: vec![
+                PartMount { id: 30, node_id: 1, kind: MountKind::Cab },
+                PartMount { id: 31, node_id: 2, kind: MountKind::Motor },
+                PartMount { id: 32, node_id: 3, kind: MountKind::Motor },
+            ],
+            wheels: vec![
+                WheelMount { id: 40, node_id: 4, size: WheelSize::Monster, tire: TireKind::Pneumatic, suspension: SuspensionKind::Coilover },
+                WheelMount { id: 41, node_id: 5, size: WheelSize::Monster, tire: TireKind::Pneumatic, suspension: SuspensionKind::Coilover },
+                WheelMount { id: 42, node_id: 6, size: WheelSize::Monster, tire: TireKind::Pneumatic, suspension: SuspensionKind::TrailingArm },
+                WheelMount { id: 43, node_id: 7, size: WheelSize::Monster, tire: TireKind::Pneumatic, suspension: SuspensionKind::TrailingArm },
+            ],
+            chains: vec![
+                DriveChain { motor_id: 31, wheel_id: 42, reversed: false },
+                DriveChain { motor_id: 32, wheel_id: 43, reversed: false },
+            ],
+            steer_rods: vec![
+                SteerRod { wheel_id: 40, inverted: false },
+                SteerRod { wheel_id: 41, inverted: false },
+            ],
+            tracks: vec![],
+            cockpit: CockpitLayout::default(),
+            tuning: PhysicsTuning {
+                diff: DiffKind::LimitedSlip,
+                spring_scale: 0.82,
+                damping_scale: 1.18,
+                grip_scale: 1.12,
+                ..PhysicsTuning::default()
+            },
+        }
+    }
+
+    /// R5. "6x6 Cargo Hauler" — Unimog 6x6 / M35 2.5-Ton Cargo Truck approximation:
+    /// 3-axle 3.75m wheelbase, forward Cab-Over-Engine layout, twin motors driving all 6 locked portal
+    /// wheels, 400 kg rear flatbed payload (2x 200 kg slabs), heavy-duty springs & triangulated spine.
+    pub fn preset_cargo_6x6() -> Self {
+        Self {
+            schema_version: SCHEMA_VERSION,
+            name: "6x6 Cargo Hauler".into(),
+            symmetry_x: true,
+            nodes: vec![
+                FrameNode { id: 1, pos: [0.0, 1.00, -1.50] },    // Forward Cab-Over-Engine mount
+                FrameNode { id: 2, pos: [-0.50, 0.75, -0.25] },  // Twin diesel-block L
+                FrameNode { id: 3, pos: [0.50, 0.75, -0.25] },   // Twin diesel-block R
+                FrameNode { id: 4, pos: [0.0, 0.75, 0.75] },     // Mid cargo bed bay (200 kg)
+                FrameNode { id: 5, pos: [0.0, 0.75, 2.00] },     // Rear cargo bed bay (200 kg)
+                FrameNode { id: 6, pos: [-1.00, 0.75, -1.75] },  // Front axle L
+                FrameNode { id: 7, pos: [1.00, 0.75, -1.75] },   // Front axle R
+                FrameNode { id: 8, pos: [-1.00, 0.75, 0.75] },   // Mid bogie axle L
+                FrameNode { id: 9, pos: [1.00, 0.75, 0.75] },    // Mid bogie axle R
+                FrameNode { id: 10, pos: [-1.00, 0.75, 2.00] },  // Rear bogie axle L
+                FrameNode { id: 11, pos: [1.00, 0.75, 2.00] },   // Rear bogie axle R
+                FrameNode { id: 12, pos: [0.0, 1.50, -0.25] },   // Headache-rack truss kingpost
+            ],
+            struts: vec![
+                FrameStrut { id: 13, a: 1, b: 2 },
+                FrameStrut { id: 14, a: 1, b: 3 },
+                FrameStrut { id: 15, a: 2, b: 3 },
+                FrameStrut { id: 16, a: 2, b: 4 },
+                FrameStrut { id: 17, a: 3, b: 4 },
+                FrameStrut { id: 18, a: 4, b: 5 },
+                FrameStrut { id: 19, a: 1, b: 6 },
+                FrameStrut { id: 20, a: 1, b: 7 },
+                FrameStrut { id: 21, a: 6, b: 7 },
+                FrameStrut { id: 22, a: 6, b: 8 },
+                FrameStrut { id: 23, a: 7, b: 9 },
+                FrameStrut { id: 24, a: 4, b: 8 },
+                FrameStrut { id: 25, a: 4, b: 9 },
+                FrameStrut { id: 26, a: 8, b: 9 },
+                FrameStrut { id: 27, a: 8, b: 10 },
+                FrameStrut { id: 28, a: 9, b: 11 },
+                FrameStrut { id: 29, a: 5, b: 10 },
+                FrameStrut { id: 30, a: 5, b: 11 },
+                FrameStrut { id: 31, a: 10, b: 11 },
+                FrameStrut { id: 32, a: 1, b: 12 },
+                FrameStrut { id: 33, a: 2, b: 12 },
+                FrameStrut { id: 34, a: 3, b: 12 },
+                FrameStrut { id: 35, a: 4, b: 12 },
+                FrameStrut { id: 36, a: 5, b: 12 },
+                FrameStrut { id: 37, a: 6, b: 12 },
+                FrameStrut { id: 38, a: 7, b: 12 },
+                FrameStrut { id: 39, a: 8, b: 12 },
+                FrameStrut { id: 45, a: 9, b: 12 },
+                FrameStrut { id: 46, a: 10, b: 12 },
+                FrameStrut { id: 47, a: 11, b: 12 },
+            ],
+            mounts: vec![
+                PartMount { id: 40, node_id: 1, kind: MountKind::Cab },
+                PartMount { id: 41, node_id: 2, kind: MountKind::Motor },
+                PartMount { id: 42, node_id: 3, kind: MountKind::Motor },
+                PartMount { id: 43, node_id: 4, kind: MountKind::Weight },
+                PartMount { id: 44, node_id: 5, kind: MountKind::Weight },
+            ],
+            wheels: vec![
+                WheelMount { id: 50, node_id: 6, size: WheelSize::Standard, tire: TireKind::Pneumatic, suspension: SuspensionKind::LiveAxle },
+                WheelMount { id: 51, node_id: 7, size: WheelSize::Standard, tire: TireKind::Pneumatic, suspension: SuspensionKind::LiveAxle },
+                WheelMount { id: 52, node_id: 8, size: WheelSize::Standard, tire: TireKind::Pneumatic, suspension: SuspensionKind::LiveAxle },
+                WheelMount { id: 53, node_id: 9, size: WheelSize::Standard, tire: TireKind::Pneumatic, suspension: SuspensionKind::LiveAxle },
+                WheelMount { id: 54, node_id: 10, size: WheelSize::Standard, tire: TireKind::Pneumatic, suspension: SuspensionKind::LiveAxle },
+                WheelMount { id: 55, node_id: 11, size: WheelSize::Standard, tire: TireKind::Pneumatic, suspension: SuspensionKind::LiveAxle },
+            ],
+            chains: vec![
+                DriveChain { motor_id: 41, wheel_id: 50, reversed: false },
+                DriveChain { motor_id: 42, wheel_id: 51, reversed: false },
+                DriveChain { motor_id: 41, wheel_id: 52, reversed: false },
+                DriveChain { motor_id: 42, wheel_id: 53, reversed: false },
+                DriveChain { motor_id: 41, wheel_id: 54, reversed: false },
+                DriveChain { motor_id: 42, wheel_id: 55, reversed: false },
+            ],
+            steer_rods: vec![
+                SteerRod { wheel_id: 50, inverted: false },
+                SteerRod { wheel_id: 51, inverted: false },
+            ],
+            tracks: vec![],
+            cockpit: CockpitLayout::default(),
+            tuning: PhysicsTuning {
+                diff: DiffKind::Locked,
+                spring_scale: 1.35,
+                damping_scale: 1.25,
+                grip_scale: 1.08,
+                ..PhysicsTuning::default()
+            },
+        }
+    }
+
+    pub fn from_preset_slug(slug: &str) -> Option<Self> {
+        match slug {
+            "compact_hatch" => Some(Self::preset_compact_hatch()),
+            "muscle_coupe" => Some(Self::preset_muscle_coupe()),
+            "pickup_4x4" => Some(Self::preset_pickup_4x4()),
+            "baja_buggy" => Some(Self::preset_baja_buggy()),
+            "cargo_6x6" => Some(Self::preset_cargo_6x6()),
+            "yard_skate" => Some(Self::preset_yard_skate()),
+            "cantilever_noodle" => Some(Self::preset_cantilever_noodle()),
+            "stilt_tower" => Some(Self::preset_stilt_tower()),
+            "half_track" => Some(Self::preset_half_track()),
+            "doom_dozer" => Some(Self::preset_doom_dozer()),
+            "sidecar_weirdo" => Some(Self::preset_sidecar_weirdo()),
+            _ => None,
+        }
+    }
+
+    /// Full 11-vehicle catalog (`(slug, category, blueprint)`): 5 Real-World Reference Vehicles + 6 Extreme Contraptions.
+    pub fn all_presets() -> Vec<(&'static str, &'static str, Self)> {
+        vec![
+            ("compact_hatch", "real_world", Self::preset_compact_hatch()),
+            ("muscle_coupe", "real_world", Self::preset_muscle_coupe()),
+            ("pickup_4x4", "real_world", Self::preset_pickup_4x4()),
+            ("baja_buggy", "real_world", Self::preset_baja_buggy()),
+            ("cargo_6x6", "real_world", Self::preset_cargo_6x6()),
+            ("yard_skate", "contraption", Self::preset_yard_skate()),
+            ("cantilever_noodle", "contraption", Self::preset_cantilever_noodle()),
+            ("stilt_tower", "contraption", Self::preset_stilt_tower()),
+            ("half_track", "contraption", Self::preset_half_track()),
+            ("doom_dozer", "contraption", Self::preset_doom_dozer()),
+            ("sidecar_weirdo", "contraption", Self::preset_sidecar_weirdo()),
+        ]
     }
 }

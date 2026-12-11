@@ -135,7 +135,51 @@
     </details>
 
     <details class="hud-panel" open>
-      <summary>RIDICULOUS RIG PRESETS</summary>
+      <summary>6-STATION PROVING CIRCUIT (276m)</summary>
+      <div class="circuit-actions">
+        <button id="btnStartCircuit" type="button" class="btn-chip btn-circuit" title="Teleport rig to the 6-Station Proving-Ground Obstacle Circuit Start Gate (P)">
+          DRIVE CIRCUIT (P)
+        </button>
+        <button id="btnAutopilot" type="button" class="btn-chip" title="Let the closed-loop Proving-Ground Test Driver pilot your rig around all 6 obstacles!">
+          AUTO-DRIVER: OFF
+        </button>
+      </div>
+      <button id="btnRunBenchmark" type="button" class="btn-chip btn-bench-full" title="Headlessly stress-test your active rig + all 5 Real-World Reference Vehicles across all 6 obstacles">
+        ⚡ BENCHMARK VS REAL-WORLD FLEET
+      </button>
+      <div id="circuitLiveBox" class="circuit-live">
+        <b>FREE ROAM</b> · Press <b>DRIVE CIRCUIT (P)</b> to run the 6-obstacle proving loop.
+      </div>
+      <div id="benchmarkWrap" class="table-wrapper" tabindex="0" role="region" aria-labelledby="benchCaption" hidden>
+        <table class="bench-table">
+          <caption id="benchCaption" class="sr-only">276m 6-Station Proving Circuit Benchmark Scorecard</caption>
+          <thead>
+            <tr>
+              <th scope="col">Vehicle</th>
+              <th scope="col">Stns</th>
+              <th scope="col">Time</th>
+              <th scope="col">Stress</th>
+              <th scope="col">Scrape</th>
+            </tr>
+          </thead>
+          <tbody id="benchmarkBody"></tbody>
+        </table>
+      </div>
+    </details>
+
+    <details class="hud-panel" open>
+      <summary>REAL-WORLD REFERENCE FLEET</summary>
+      <div class="preset-grid">
+        <button type="button" class="btn-chip" data-preset="compact_hatch" title="1286 kg · FWD · Open Diff · Low 0.20m street clearance">Compact Hatch (FWD)</button>
+        <button type="button" class="btn-chip" data-preset="muscle_coupe" title="1694 kg · Twin-Motor RWD · Clutch LSD · Live Rear Axle">Muscle Coupe (RWD)</button>
+        <button type="button" class="btn-chip" data-preset="pickup_4x4" title="1755 kg · Locked 4x4 · Solid Axles · 200 kg Bed Load">4x4 Off-Road Pickup</button>
+        <button type="button" class="btn-chip" data-preset="baja_buggy" title="1899 kg · Long-Travel Monster Balloon Tires · Chromoly Cage">Baja Trophy Buggy</button>
+        <button type="button" class="btn-chip preset-span2" data-preset="cargo_6x6" title="2604 kg · 3-Axle Locked 6x6 · Cab-Over · 400 kg Flatbed Payload">6x6 Heavy Cargo Hauler (2.6t)</button>
+      </div>
+    </details>
+
+    <details class="hud-panel">
+      <summary>EXTREME STRESS CONTRAPTIONS</summary>
       <div class="preset-grid">
         <button type="button" class="btn-chip" data-preset="yard_skate">Yard Skate (4x4)</button>
         <button type="button" class="btn-chip btn-warn" data-preset="cantilever_noodle">Cantilever Noodle!</button>

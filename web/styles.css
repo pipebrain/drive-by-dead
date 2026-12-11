@@ -287,6 +287,127 @@ button {
   margin-top: 6px;
 }
 
+.preset-span2 {
+  grid-column: span 2;
+}
+
+.circuit-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.btn-circuit {
+  border-color: var(--cyan);
+  color: #cffafe;
+  background: #0d2733;
+}
+
+.btn-chip.autopilot-on {
+  background: var(--green);
+  color: #07190d;
+  border-color: #fff;
+}
+
+.btn-bench-full {
+  width: 100%;
+  margin-top: 5px;
+  border-color: var(--accent);
+  color: #fef08a;
+  background: #231e09;
+}
+
+.circuit-live {
+  margin-top: 6px;
+  padding: 5px 6px;
+  background: #131823;
+  border-left: 3px solid var(--cyan);
+  color: #d1d5db;
+  line-height: 1.35;
+  font-size: 10.5px;
+}
+
+.circuit-live.pass {
+  border-left-color: var(--green);
+  color: #bbf7d0;
+}
+
+.circuit-live.fail {
+  border-left-color: var(--danger);
+  color: #fecaca;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.table-wrapper {
+  margin-top: 6px;
+  overflow: auto;
+  max-inline-size: 100%;
+  max-block-size: 175px;
+  container-type: inline-size;
+  border: 1px solid #374151;
+  background: #0f131b;
+}
+
+.bench-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 10px;
+}
+
+.bench-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  background: #1d2332;
+}
+
+.bench-table th,
+.bench-table td {
+  padding: 3px 5px;
+  border-bottom: 1px solid #262d3d;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.bench-table th:first-child,
+.bench-table tbody th {
+  text-align: left;
+  position: sticky;
+  inset-inline-start: 0;
+  background: #131823;
+  z-index: 1;
+  max-width: 108px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bench-table thead th:first-child {
+  background: #1d2332;
+  z-index: 3;
+}
+
+.bench-table tr.row-pass tbody th,
+.bench-table tr.row-pass td {
+  color: #d1fae5;
+}
+
+.bench-table tr.row-fail td {
+  color: #fca5a5;
+}
+
 .panel-note {
   margin: 5px 0;
   color: var(--muted);
