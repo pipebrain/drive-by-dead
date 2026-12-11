@@ -1,10 +1,11 @@
 use dbd_core::sim::{TrackTelemetry, WheelTelemetry};
 use dbd_core::{
     analyze_blueprint, benchmark_fleet, circuit_gate_visuals, compile_grid_blueprint,
-    compute_circuit_autopilot_input, run_standardized_circuit_benchmark, sample_proving_yard,
-    AccessoryKind, AssemblySummary, Blueprint, CellShape, CircuitProgress, ControlInput, DiffKind,
-    DriveChain, GridBlueprint, MountKind, PartMount, PropTelemetry, SimWorld, StrutTelemetry,
-    SurfaceId, SuspensionKind, TireKind, Vec3, WheelSize, DEFAULT_DT,
+    compute_circuit_autopilot_input, estimate_blueprint_junk_cost,
+    run_standardized_circuit_benchmark, sample_proving_yard, AccessoryKind, AssemblySummary,
+    Blueprint, CellShape, CircuitProgress, ControlInput, DiffKind, DriveChain, GridBlueprint,
+    MountKind, PartMount, PropTelemetry, SalvageSnapshot, SimWorld, StrutTelemetry, SurfaceId,
+    SuspensionKind, TechByte, TireKind, Vec3, WheelSize, WinchTier, DEFAULT_DT,
 };
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -40,6 +41,7 @@ struct LiveSnapshot<'a> {
     workshop_collapsed: bool,
     hull_scrape_ticks: u32,
     circuit: &'a CircuitProgress,
+    salvage: SalvageSnapshot,
 }
 
 #[wasm_bindgen]
@@ -77,7 +79,7 @@ impl WasmSim {
         self.undo_stack.push(self.world.blueprint.clone());
     }
 
-    fn apply_blueprint_edit(&mut self, bp: Blueprint, settle_steps: u32) {
+    fn apply_blueprint_raw(&mut self, bp: Blueprint, settle_steps: u32) {
         let saved_frac = bp.tuning.allow_fracture;
         let mut settle_bp = bp;
         settle_bp.tuning.allow_fracture = false; // Show live elastic sag & stress glow on workbench without snapping mid-edit!
@@ -90,13 +92,63 @@ impl WasmSim {
         self.world.blueprint.tuning.allow_fracture = saved_frac;
     }
 
+    fn apply_blueprint_edit(&mut self, bp: Blueprint, settle_steps: u32) -> bool {
+        if self.world.salvage.career.career_mode {
+            // Check part-specific Byte unlocks (Thermal Radar & Monster Rubber)
+            let had_radar = self
+                .world
+                .blueprint
+                .mounts
+                .iter()
+                .any(|m| m.kind == MountKind::RadarCam);
+            let wants_radar = bp.mounts.iter().any(|m| m.kind == MountKind::RadarCam);
+            if wants_radar && !had_radar && !self.world.salvage.career.has_byte(TechByte::ThermalRadar)
+            {
+                self.world.salvage.set_event(
+                    "LOCKED BYTE: Extract Thermal Radar Pod (or craft for 750 Bits) to mount Radar/Cam!",
+                );
+                return false;
+            }
+            let max_r = bp
+                .wheels
+                .iter()
+                .map(|w| w.radius_m())
+                .fold(0.0_f32, f32::max);
+            let old_max_r = self
+                .world
+                .blueprint
+                .wheels
+                .iter()
+                .map(|w| w.radius_m())
+                .fold(0.0_f32, f32::max);
+            if max_r > 0.56
+                && max_r > old_max_r + 0.005
+                && !self.world.salvage.career.has_byte(TechByte::LockedSpool)
+            {
+                self.world.salvage.set_event(
+                    "LOCKED BYTE: Extract Crawler Spool Pod to unlock >0.56m Monster Tires!",
+                );
+                return false;
+            }
+
+            if let Err(msg) = self.world.salvage.career.try_apply_build_cost(&bp) {
+                self.world.salvage.set_event(msg);
+                return false;
+            }
+        } else {
+            self.world.salvage.career.current_rig_cost = estimate_blueprint_junk_cost(&bp);
+        }
+        self.apply_blueprint_raw(bp, settle_steps);
+        true
+    }
+
     pub fn begin_drag_snapshot(&mut self) {
         self.push_undo();
     }
 
     pub fn undo(&mut self) -> bool {
         if let Some(prev) = self.undo_stack.pop() {
-            self.apply_blueprint_edit(prev, 32);
+            let _ = self.apply_blueprint_edit(prev, 32);
             true
         } else {
             false
@@ -104,10 +156,18 @@ impl WasmSim {
     }
 
     pub fn load_preset(&mut self, name: &str) {
+        if self.world.salvage.career.career_mode && name != "cab_nucleus" {
+            self.world.salvage.set_event(
+                "SALVAGE RUN ACTIVE: Switch to SANDBOX in top bar to load free fleet presets, or sculpt with Junk!",
+            );
+            return;
+        }
         self.push_undo();
         let mut bp = Blueprint::from_preset_slug(name).unwrap_or_else(Blueprint::preset_yard_skate);
         bp.cockpit = self.world.blueprint.cockpit.clone();
-        self.apply_blueprint_edit(bp, 48);
+        if !self.apply_blueprint_edit(bp, 48) {
+            self.undo_stack.pop();
+        }
         let _ = self.world.quicksave();
     }
 
@@ -123,15 +183,18 @@ impl WasmSim {
     }
 
     fn apply_grid_edit(&mut self, grid: GridBlueprint, settle_steps: u32, record_undo: bool) {
-        if record_undo {
-            self.push_undo();
-        }
         let bp = compile_grid_blueprint(
             &grid,
             self.world.blueprint.cockpit.clone(),
             self.world.blueprint.tuning,
         );
-        self.apply_blueprint_edit(bp, settle_steps);
+        let prev = self.world.blueprint.clone();
+        if self.apply_blueprint_edit(bp, settle_steps) && record_undo {
+            if self.undo_stack.len() >= 40 {
+                self.undo_stack.remove(0);
+            }
+            self.undo_stack.push(prev);
+        }
     }
 
     /// Start fresh from the minimal Sealed Biostasis Cab Nucleus on the 4-post Service Bay lift.
@@ -336,8 +399,37 @@ impl WasmSim {
     pub fn step_archetype_option(&mut self, category: &str, delta: i32) {
         if self.world.blueprint.grid_spec.is_some() {
             let mut grid = self.ensure_grid();
-            grid.step_option(category, delta);
-            self.apply_grid_edit(grid, 26, true);
+            let mut lock_notice: Option<String> = None;
+            for _ in 0..4 {
+                grid.step_option(category, delta);
+                let candidate = compile_grid_blueprint(
+                    &grid,
+                    self.world.blueprint.cockpit.clone(),
+                    self.world.blueprint.tuning,
+                );
+                match self
+                    .world
+                    .salvage
+                    .career
+                    .is_option_unlocked(category, &candidate)
+                {
+                    Ok(()) => {
+                        self.apply_grid_edit(grid, 26, true);
+                        if let Some(msg) = lock_notice {
+                            self.world.salvage.set_event(msg);
+                        }
+                        return;
+                    }
+                    Err(msg) => {
+                        if lock_notice.is_none() {
+                            lock_notice = Some(msg);
+                        }
+                    }
+                }
+            }
+            if let Some(msg) = lock_notice {
+                self.world.salvage.set_event(msg);
+            }
             return;
         }
 
@@ -635,6 +727,107 @@ impl WasmSim {
         self.world.blueprint.cockpit.swap_slots(slot_a, slot_b);
     }
 
+    // --- Phase 2: Bits & Bytes Salvage Economy, Dual-Mode Winch & Deckhand Crew Controls ---
+    pub fn toggle_career_mode(&mut self) -> bool {
+        if !self.world.salvage.career.career_mode {
+            let mut starter = Blueprint::preset_cab_nucleus();
+            starter.cockpit = self.world.blueprint.cockpit.clone();
+            self.undo_stack.clear();
+            self.apply_blueprint_raw(starter.clone(), 42);
+            self.world.salvage.start_career_mode(&starter);
+            let _ = self.world.quicksave();
+            true
+        } else {
+            self.world
+                .salvage
+                .set_sandbox_mode(&self.world.blueprint.clone());
+            false
+        }
+    }
+
+    pub fn commit_welds_for_drive(&mut self) {
+        self.world.salvage.career.commit_welds_for_drive();
+    }
+
+    pub fn scrape_together_unlock(&mut self) -> bool {
+        match self.world.salvage.career.scrape_together_next_byte() {
+            Ok(byte) => {
+                if byte == TechByte::WinchMk2
+                    && self.world.salvage.winch_tier < WinchTier::Mk2ElectroHawser
+                {
+                    self.world.salvage.winch_tier = WinchTier::Mk2ElectroHawser;
+                } else if byte == TechByte::CryoFoundry {
+                    self.world.salvage.winch_tier = WinchTier::Mk3HarpoonCrane;
+                }
+                self.world.salvage.set_event(format!(
+                    "FOUNDRY CRAFTED {} FROM 750 JUNK BITS!",
+                    byte.title()
+                ));
+                true
+            }
+            Err(msg) => {
+                self.world.salvage.set_event(msg);
+                false
+            }
+        }
+    }
+
+    pub fn reset_salvage_expedition(&mut self) {
+        self.world.salvage.reset_expedition_field();
+        self.world
+            .salvage
+            .set_event("NEW SALVAGE EXPEDITION SPAWNED IN PROVING YARD!");
+    }
+
+    pub fn toggle_winch_mode(&mut self) {
+        self.world.salvage.winch_mode = self.world.salvage.winch_mode.toggle();
+        self.world.salvage.set_event(format!(
+            "WINCH MODE → {}",
+            self.world.salvage.winch_mode.label()
+        ));
+    }
+
+    pub fn step_winch_tier(&mut self, delta: i32) {
+        let max_t = self.world.salvage.career.max_unlocked_winch();
+        self.world.salvage.winch_tier = self.world.salvage.winch_tier.step(delta, max_t);
+        self.world.salvage.set_event(format!(
+            "WINCH CABLE → {}",
+            self.world.salvage.winch_tier.label()
+        ));
+    }
+
+    pub fn trigger_winch_fire(&mut self) {
+        self.world.winch_input.fire_edge = true;
+    }
+
+    pub fn trigger_winch_release(&mut self) {
+        self.world.winch_input.release_edge = true;
+    }
+
+    pub fn trigger_deploy_crew(&mut self) {
+        self.world.winch_input.deploy_crew_edge = true;
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn set_winch_frame_state(
+        &mut self,
+        aim_ox: f32,
+        aim_oy: f32,
+        aim_oz: f32,
+        aim_dx: f32,
+        aim_dy: f32,
+        aim_dz: f32,
+        reel_in: bool,
+        pay_out: bool,
+        night_mode: bool,
+    ) {
+        self.world.winch_input.aim_origin = Vec3::new(aim_ox, aim_oy, aim_oz);
+        self.world.winch_input.aim_dir = Vec3::new(aim_dx, aim_dy, aim_dz);
+        self.world.winch_input.reel_in = reel_in;
+        self.world.winch_input.pay_out = pay_out;
+        self.world.winch_input.night_mode = night_mode;
+    }
+
     pub fn return_to_bay(&mut self) {
         self.world.reset_on_pad(Vec3::ZERO, 0.0);
         for _ in 0..42 {
@@ -777,6 +970,7 @@ impl WasmSim {
             workshop_collapsed: self.world.rapier.workshop_collapsed,
             hull_scrape_ticks: self.world.hull_scrape_ticks,
             circuit: &self.world.circuit,
+            salvage: self.world.salvage.snapshot(),
         };
         serde_json::to_string(&snap).unwrap_or_default()
     }

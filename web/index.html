@@ -23,6 +23,9 @@
       <button id="btnNightMode" type="button" class="btn-chip btn-night" title="Toggle Daylight vs. Pitch-Black Night with 3D Vehicle Floodlight Cones (L)">
         ☀ DAYLIGHT (L)
       </button>
+      <button id="btnCareerToggle" type="button" class="btn-chip btn-career" title="Toggle Free Sandbox vs. Salvage Run (Junk Bits, 60% Weld Recycling &amp; Tech Byte Unlocks)">
+        ⚙ MODE: SANDBOX
+      </button>
       <button id="btnEnterVR" type="button" class="btn-vr" hidden>
         ENTER QUEST VR
       </button>
@@ -48,6 +51,32 @@
 
   <div id="verdictBanner" class="verdict-banner" role="status" aria-live="polite">
     Loading Rust/WASM Grid-to-Skeletal Auto-Solver…
+  </div>
+
+  <!-- FPS Biostasis Cab Salvage Target Reticle & Live Winch/Stealth Readout (Drive Mode) -->
+  <div id="salvageReticle" class="salvage-reticle" hidden aria-live="polite">
+    <div id="reticleRing" class="reticle-ring">
+      <span class="ret-cross"></span>
+    </div>
+    <div id="reticleReadout" class="reticle-readout">
+      SCANNING FOR SALVAGE…
+    </div>
+  </div>
+
+  <!-- Drive-Mode Winch & Deckhand Crew Action Strip -->
+  <div id="winchDriveBar" class="winch-drive-bar" hidden>
+    <button id="btnWinchMode" type="button" class="btn-chip btn-circuit" title="Toggle Auto-Magnetic HUD Latch vs. Fast Manual Skill-Shot Harpoon (V)">
+      WINCH: AUTO-MAG (V)
+    </button>
+    <button id="btnWinchFire" type="button" class="btn-chip btn-warn" title="Fire Harpoon / Hold to Reel Cable Tight (F)">
+      🪝 FIRE / REEL (F)
+    </button>
+    <button id="btnWinchDrop" type="button" class="btn-chip" title="Release / Detach Winch Cable (X)">
+      DROP LINE (X)
+    </button>
+    <button id="btnDeployCrew" type="button" class="btn-chip" title="Deploy / Recall Deckhand Runner to rig salvage 2.5× faster &amp; scoop Junk (H)">
+      👷 DECKHAND (H)
+    </button>
   </div>
 
   <!-- Bottom Intuitive 5-Tool Voxel-to-Skeleton Workbench -->
@@ -118,6 +147,7 @@
         <button type="button" class="pill-btn active" data-gear="floodlight">💡 FLOODLIGHT (4.5 kW)</button>
         <button type="button" class="pill-btn" data-gear="winch">🪝 STARTER WINCH (3 kW)</button>
         <button type="button" class="pill-btn" data-gear="radar_cam">📡 RADAR / CAM POD (8 kW)</button>
+        <button type="button" class="pill-btn" data-gear="deckhand">👷 DECKHAND BERTH (1.5 kW)</button>
       </div>
 
       <div id="subProTubes" class="sub-group" hidden>
@@ -196,6 +226,31 @@
 
       <div id="statsReadout" class="stats-grid"></div>
       <ul id="warningList" class="warning-list"></ul>
+    </details>
+
+    <details class="hud-panel" open>
+      <summary>BITS &amp; BYTES · SALVAGE FOUNDRY</summary>
+      <div class="foundry-stats">
+        <span>🔩 JUNK: <b id="lblJunkBits">620 BITS</b></span>
+        <span>♻ RECYCLE: <b id="lblRecycleYield">100%</b></span>
+        <span>🛠 RIG COST: <b id="lblRigCost">0 BITS</b></span>
+        <span>🕶 SIG: <b id="lblStealthSig">18.5m</b></span>
+      </div>
+      <div class="stepper-row winch-tier-row">
+        <span class="step-lbl">CABLE</span>
+        <button id="btnWinchTierPrev" type="button" class="step-arrow" aria-label="Previous winch cable tier">◀</button>
+        <b id="valWinchTier" class="step-val">MK2 · MAG-HAWSER</b>
+        <button id="btnWinchTierNext" type="button" class="step-arrow" aria-label="Next winch cable tier">▶</button>
+      </div>
+      <div id="byteUnlockList" class="byte-list"></div>
+      <div class="circuit-actions">
+        <button id="btnScrapeByte" type="button" class="btn-chip btn-warn" title="Spend 750 Junk pennies to brute-force craft the next Tech Byte unlock!">
+          🔨 CRAFT BYTE (750)
+        </button>
+        <button id="btnRespawnSalvage" type="button" class="btn-chip" title="Respawn field Salvage Pods, Junk clusters &amp; Patrol Drones">
+          🔄 RESPAWN FIELD
+        </button>
+      </div>
     </details>
 
     <details class="hud-panel" open>

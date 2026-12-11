@@ -125,6 +125,129 @@ button:focus-visible {
   color: #e0e7ff;
 }
 
+.btn-career.is-career {
+  background: #271a07;
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* FPS Biostasis Cab Salvage Target Reticle & Drive Winch Controls */
+.salvage-reticle {
+  position: fixed;
+  top: 46%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+  z-index: 7;
+}
+
+.salvage-reticle[hidden],
+.winch-drive-bar[hidden] {
+  display: none !important;
+}
+
+.reticle-ring {
+  width: 44px;
+  height: 44px;
+  border: 2px dashed rgba(156, 163, 175, 0.45);
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 90ms ease-out, border-color 90ms ease-out;
+}
+
+.reticle-ring.locked {
+  border-style: solid;
+  border-color: var(--green);
+  box-shadow: 0 0 12px rgba(34, 197, 94, 0.45);
+  transform: scale(1.12);
+}
+
+.reticle-ring.out-range {
+  border-color: var(--accent);
+}
+
+.reticle-ring.tethered {
+  border-style: solid;
+  border-color: var(--cyan);
+  box-shadow: 0 0 14px rgba(34, 211, 238, 0.55);
+}
+
+.ret-cross {
+  width: 6px;
+  height: 6px;
+  background: rgba(250, 204, 21, 0.85);
+  border-radius: 50%;
+}
+
+.reticle-readout {
+  background: rgba(12, 15, 22, 0.84);
+  border: 1px solid #374151;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #e5e7eb;
+  text-align: center;
+  white-space: nowrap;
+  max-width: 440px;
+}
+
+.winch-drive-bar {
+  position: fixed;
+  left: 12px;
+  bottom: 72px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  z-index: 9;
+}
+
+.foundry-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px 8px;
+  margin-top: 5px;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.foundry-stats b {
+  color: var(--cyan);
+}
+
+.winch-tier-row {
+  margin-top: 5px;
+}
+
+.byte-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 5px;
+}
+
+.byte-chip {
+  font-size: 9.8px;
+  padding: 2px 6px;
+  border: 1px solid #2e3547;
+  background: #121620;
+  color: #6b7280;
+  display: flex;
+  justify-content: space-between;
+}
+
+.byte-chip.unlocked {
+  border-color: #166534;
+  background: #0a2114;
+  color: #bbf7d0;
+  font-weight: 800;
+}
+
 .pad-badge {
   font-size: 11px;
   font-weight: 800;

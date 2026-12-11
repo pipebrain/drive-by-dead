@@ -507,6 +507,7 @@ export class Renderer {
     }
 
     this.emitWorldProps(mb, snap);
+    this.emitSalvageField(mb, snap, uiState);
 
     const fullXform = (localPt) => chassisToWorld(snap, localPt);
     const fullRotVec = (localVec) => quatRotate(snap.rot, localVec);
@@ -984,6 +985,28 @@ export class Renderer {
         );
         const hookTip = [lp[0], lp[1] - 0.02, lp[2] + faceZ * 0.24];
         mb.strut(xformPt(lp), xformPt(hookTip), 0.025 * scale, [0.98, 0.44, 0.10]);
+      } else if (m.kind === 'deckhand_berth') {
+        const mOff = off || [0, 0.26, 0];
+        const lp = [np[0] + mOff[0], np[1] + mOff[1], np[2] + mOff[2]];
+        // Armored side running-board jump-seat & grab bar
+        mb.strut(xformPt(np), xformPt(lp), 0.028 * scale, [0.30, 0.34, 0.40]);
+        mb.orientedBox(
+          xformPt([lp[0], lp[1] - 0.16, lp[2]]),
+          rotVec([0.21 * scale, 0, 0]),
+          rotVec([0, 0.04 * scale, 0]),
+          rotVec([0, 0, 0.22 * scale]),
+          [0.24, 0.27, 0.33]
+        );
+        mb.strut(
+          xformPt([lp[0], lp[1] - 0.14, lp[2] + 0.18]),
+          xformPt([lp[0], lp[1] + 0.26, lp[2] + 0.18]),
+          0.022 * scale,
+          [0.85, 0.62, 0.12]
+        );
+        // Render Deckhand crewman riding aboard when not dismounted in the yard!
+        if (!snap.salvage || snap.salvage.crew?.status === 'aboard') {
+          this.emitCrewFigure(mb, xformPt([lp[0], lp[1] + 0.06, lp[2]]), rotVec, scale * 0.92, 0, false);
+        }
       }
     }
 
@@ -1323,6 +1346,202 @@ export class Renderer {
     mb.strut(gripL, gripR, 0.018, trimCol);
     mb.strut(gripL, xformPt([yokeHub[0] - 0.16 * ca + 0.06 * sa, yokeHub[1] - 0.16 * sa - 0.06 * ca, yokeHub[2]]), 0.022, [0.92, 0.28, 0.14]);
     mb.strut(gripR, xformPt([yokeHub[0] + 0.16 * ca + 0.06 * sa, yokeHub[1] + 0.16 * sa - 0.06 * ca, yokeHub[2]]), 0.022, [0.92, 0.28, 0.14]);
+  }
+
+  emitCrewFigure(mb, worldBase, rotVec, scale, stridePhase, knockedDown) {
+    const suitCol = knockedDown ? [0.72, 0.26, 0.16] : [0.94, 0.72, 0.12];
+    const darkGear = [0.18, 0.20, 0.25];
+    const visorGlow = knockedDown ? [1.20, 0.22, 0.20] : [0.18, 1.18, 1.24];
+    const up = knockedDown ? [1, 0.25, 0] : [0, 1, 0];
+    const p = (dx, dy, dz) => [
+      worldBase[0] + (knockedDown ? dy : dx) * scale,
+      worldBase[1] + (knockedDown ? Math.abs(dx) * 0.3 : dy) * scale,
+      worldBase[2] + dz * scale,
+    ];
+    const swing = Math.sin(stridePhase) * 0.14;
+    // Legs
+    mb.strut(p(-0.09, -0.22, swing), p(-0.08, 0.04, 0), 0.045 * scale, darkGear);
+    mb.strut(p(0.09, -0.22, -swing), p(0.08, 0.04, 0), 0.045 * scale, darkGear);
+    // Hazard-suit torso & oxygen pack
+    mb.orientedBox(p(0, 0.18, 0), [0.13 * scale * up[1] + 0.04, 0.04, 0], [0, 0.16 * scale, 0], [0, 0, 0.09 * scale], suitCol);
+    mb.orientedBox(p(0, 0.20, 0.10), [0.08 * scale, 0, 0], [0, 0.11 * scale, 0], [0, 0, 0.05 * scale], darkGear);
+    // Helmet + self-illuminated Biostasis visor
+    mb.orientedBox(p(0, 0.40, 0), [0.095 * scale, 0, 0], [0, 0.095 * scale, 0], [0, 0, 0.095 * scale], suitCol);
+    mb.orientedBox(p(0, 0.41, -0.09), [0.075 * scale, 0, 0], [0, 0.045 * scale, 0], [0, 0, 0.02 * scale], visorGlow);
+  }
+
+  emitSalvageField(mb, snap, uiState) {
+    const salv = snap.salvage;
+    if (!salv || snap.circuit?.active) return;
+
+    // 1. Service Bay Extraction Zone Corner Chevrons (in Drive mode so you see where to deliver Salvage!)
+    if (uiState.mode === 'drive') {
+      const bayGlow = [0.18, 1.14, 0.54];
+      for (const sx of [-5.2, 5.2]) {
+        for (const sz of [-5.2, 5.2]) {
+          const ix = sx > 0 ? -1.1 : 1.1;
+          const iz = sz > 0 ? -1.1 : 1.1;
+          mb.strut([sx, 0.04, sz], [sx + ix, 0.04, sz], 0.045, bayGlow);
+          mb.strut([sx, 0.04, sz], [sx, 0.04, sz + iz], 0.045, bayGlow);
+        }
+      }
+    }
+
+    // 2. Loose Junk Scrap Clusters ("Bits" / Pennies)
+    for (const jc of salv.junk_clusters || []) {
+      if (jc.collected) continue;
+      const [jx, jy, jz] = jc.pos;
+      const bob = Math.sin((snap.tick || 0) * 0.06 + jc.id) * 0.04;
+      mb.orientedBox([jx, jy + bob, jz], [0.22, 0, 0.06], [0, 0.14, 0], [-0.06, 0, 0.20], [0.85, 0.56, 0.18]);
+      mb.orientedBox([jx + 0.16, jy - 0.04, jz - 0.12], [0.14, 0, 0], [0, 0.09, 0], [0, 0, 0.16], [0.52, 0.56, 0.64]);
+      mb.strut([jx - 0.24, jy - 0.05, jz + 0.15], [jx + 0.22, jy + 0.16, jz - 0.14], 0.035, [1.10, 0.84, 0.22]);
+    }
+
+    // 3. Physical Fragile Salvage Pods ("Bytes" / Pre-Collapse Tech Modules)
+    const aimedId = salv.winch?.aim_target_id;
+    const inRange = salv.winch?.aim_in_range;
+    for (const p of salv.pods || []) {
+      if (p.state !== 'in_field') continue;
+      const [px, py, pz] = p.pos;
+      const [hx, hy, hz] = p.half_extents;
+      const cy = Math.cos(p.yaw_rad || 0), sy = Math.sin(p.yaw_rad || 0);
+      const ax = [cy * hx, 0, -sy * hx];
+      const ay = [0, hy, 0];
+      const az = [sy * hz, 0, cy * hz];
+
+      const integ = p.integrity_pct ?? 100;
+      const integCol = integ > 68
+        ? [0.16, 1.15, 0.62]
+        : (integ > 34 ? [1.18, 0.78, 0.16] : [1.28, 0.20, 0.18]);
+      const casingCol = p.mass_kg > 650
+        ? [0.24, 0.20, 0.34]
+        : (p.mass_kg > 350 ? [0.20, 0.29, 0.36] : [0.25, 0.33, 0.28]);
+
+      mb.orientedBox(p.pos, ax, ay, az, casingCol);
+      // Armored rib cage & glowing pre-collapse Byte core beacon on top!
+      mb.wireBox(p.pos, [ax[0] * 1.03, 0, ax[2] * 1.03], [0, hy * 1.03, 0], [az[0] * 1.03, 0, az[2] * 1.03], 0.026, [0.46, 0.50, 0.58]);
+      mb.orientedBox([px, py + hy + 0.10, pz], [0.16, 0, 0], [0, 0.10, 0], [0, 0, 0.16], integCol);
+
+      // 3D Floating Magnetic Target Lock Brackets around aimed Salvage Pod!
+      if (uiState.mode === 'drive' && aimedId === p.id) {
+        const ringCol = inRange ? [0.20, 1.28, 0.72] : [1.20, 0.86, 0.18];
+        const rr = Math.max(hx, hz) + 0.35;
+        const segs = 8;
+        for (let i = 0; i < segs; i += 2) {
+          const a0 = (i / segs) * Math.PI * 2 + (snap.tick || 0) * 0.03;
+          const a1 = ((i + 1) / segs) * Math.PI * 2 + (snap.tick || 0) * 0.03;
+          mb.strut(
+            [px + Math.cos(a0) * rr, py - hy + 0.06, pz + Math.sin(a0) * rr],
+            [px + Math.cos(a1) * rr, py - hy + 0.06, pz + Math.sin(a1) * rr],
+            0.032,
+            ringCol
+          );
+        }
+      }
+    }
+
+    // 4. Patrolling Scrap-Rammer Sentry Drones + Dynamic Stealth Detection Perimeter Ring!
+    for (const d of salv.drones || []) {
+      const [dx, dy, dz] = d.pos;
+      const cy = Math.cos(d.yaw_rad || 0), sy = Math.sin(d.yaw_rad || 0);
+      const rx = [cy, 0, -sy];
+      const fz = [sy, 0, cy];
+
+      if (d.status === 'wrecked') {
+        mb.orientedBox([dx, dy - 0.12, dz], [rx[0] * 0.55, 0, rx[2] * 0.55], [0, 0.22, 0], [fz[0] * 0.65, 0, fz[2] * 0.65], [0.22, 0.20, 0.20]);
+        continue;
+      }
+
+      const isAlert = d.status === 'alert_pursuit';
+      const isStun = d.status === 'stunned';
+      const hullCol = isAlert ? [0.58, 0.16, 0.16] : [0.34, 0.30, 0.26];
+      const eyeGlow = isAlert
+        ? [1.35, 0.16, 0.16]
+        : (isStun ? [0.25, 0.85, 1.25] : [1.15, 0.72, 0.14]);
+
+      // Wedge rammer chassis + front spiked plow + glowing optic sensor
+      mb.orientedShape(
+        [dx, dy, dz],
+        [rx[0] * 0.62, 0, rx[2] * 0.62],
+        [0, 0.32, 0],
+        [fz[0] * 0.78, 0, fz[2] * 0.78],
+        'wedge_front',
+        hullCol,
+        1
+      );
+      mb.orientedBox(
+        [dx - fz[0] * 0.45, dy + 0.26, dz - fz[2] * 0.45],
+        [rx[0] * 0.26, 0, rx[2] * 0.26],
+        [0, 0.10, 0],
+        [fz[0] * 0.14, 0, fz[2] * 0.14],
+        eyeGlow
+      );
+
+      // Subtle dashed ground Stealth Detection Ring (visually shrinks to 8.5m in Lights-Off Pitch Night!)
+      const detR = d.detect_radius_m || salv.stealth_radius_m || 18.5;
+      const ringSegs = 16;
+      const perimCol = isAlert ? [1.20, 0.18, 0.18] : [0.55, 0.38, 0.14];
+      for (let i = 0; i < ringSegs; i += 2) {
+        const a0 = (i / ringSegs) * Math.PI * 2;
+        const a1 = ((i + 0.7) / ringSegs) * Math.PI * 2;
+        mb.strut(
+          [dx + Math.cos(a0) * detR, dy - 0.34, dz + Math.sin(a0) * detR],
+          [dx + Math.cos(a1) * detR, dy - 0.34, dz + Math.sin(a1) * detR],
+          0.025,
+          perimCol
+        );
+      }
+    }
+
+    // 5. Dismounted Deckhand Crewman Runner
+    const crew = salv.crew;
+    if (crew && crew.status !== 'no_berth' && crew.status !== 'aboard') {
+      const stride = crew.status === 'sprinting_out' || crew.status === 'returning'
+        ? (snap.tick || 0) * 0.32
+        : 0;
+      this.emitCrewFigure(
+        mb,
+        [crew.pos[0], crew.pos[1] - 0.18, crew.pos[2]],
+        (v) => v,
+        1.0,
+        stride,
+        crew.status === 'knocked_down'
+      );
+      if (crew.status === 'rigging_salvage') {
+        // Welding / mag-rigging spark pulse!
+        const sp = 0.06 + ((snap.tick || 0) % 4) * 0.02;
+        mb.orientedBox(
+          [crew.pos[0], crew.pos[1] + 0.25, crew.pos[2]],
+          [sp, 0, 0],
+          [0, sp, 0],
+          [0, 0, sp],
+          [0.35, 1.30, 1.25]
+        );
+      }
+    }
+
+    // 6. Active Physical Winch Cable / Magnetic Harpoon Beam!
+    const w = salv.winch;
+    if (w && w.target_world) {
+      const a = w.winch_world;
+      const b = w.target_world;
+      if (w.phase && typeof w.phase === 'object' && w.phase.latching) {
+        const prog = Math.max(0.08, Math.min(1.0, w.phase.latching.progress || 0));
+        const tip = [
+          a[0] + (b[0] - a[0]) * prog,
+          a[1] + (b[1] - a[1]) * prog,
+          a[2] + (b[2] - a[2]) * prog,
+        ];
+        mb.strut(a, tip, 0.026, [0.22, 1.25, 1.20]);
+        mb.orientedBox(tip, [0.07, 0, 0], [0, 0.07, 0], [0, 0, 0.07], [1.25, 0.95, 0.20]);
+      } else if (w.phase && typeof w.phase === 'object' && w.phase.tethered) {
+        const loadRatio = (w.tension_kn || 0) / Math.max(1, w.break_load_kn || 16);
+        const cableCol = loadRatio > 0.82
+          ? [1.30, 0.22, 0.16]
+          : (loadRatio > 0.45 ? [1.15, 0.84, 0.18] : [0.72, 0.78, 0.86]);
+        mb.strut(a, b, 0.028 + Math.min(0.015, loadRatio * 0.015), cableCol);
+      }
+    }
   }
 
   emitCockpitInterior(mb, snap, xformPt, rotVec, uiState) {

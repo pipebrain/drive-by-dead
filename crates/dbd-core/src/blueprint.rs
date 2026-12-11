@@ -14,6 +14,7 @@ pub enum MountKind {
     Floodlight,
     RadarCam,
     Winch,
+    DeckhandBerth,
 }
 
 impl MountKind {
@@ -26,6 +27,7 @@ impl MountKind {
             MountKind::Floodlight => 12.0,
             MountKind::RadarCam => 18.0,
             MountKind::Winch => 36.0,
+            MountKind::DeckhandBerth => 72.0,
         }
     }
 
@@ -36,6 +38,7 @@ impl MountKind {
             MountKind::Floodlight => 4.5,
             MountKind::RadarCam => 8.0,
             MountKind::Winch => 3.0,
+            MountKind::DeckhandBerth => 1.5, // Heated jump-seat suit comms tether
             _ => 0.0,
         }
     }
@@ -50,6 +53,7 @@ impl MountKind {
             MountKind::Floodlight => Vec3::new(0.26, 0.22, 0.22),
             MountKind::RadarCam => Vec3::new(0.32, 0.36, 0.32),
             MountKind::Winch => Vec3::new(0.46, 0.26, 0.30),
+            MountKind::DeckhandBerth => Vec3::new(0.42, 0.54, 0.44),
         }
     }
 
@@ -63,6 +67,7 @@ impl MountKind {
             MountKind::Floodlight => Vec3::new(0.0, 0.14, 0.0),
             MountKind::RadarCam => Vec3::new(0.0, 0.22, 0.0),
             MountKind::Winch => Vec3::new(0.0, 0.08, 0.0),
+            MountKind::DeckhandBerth => Vec3::new(0.0, 0.26, 0.0),
         }
     }
 }

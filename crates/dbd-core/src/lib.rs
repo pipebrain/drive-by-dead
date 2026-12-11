@@ -4,6 +4,7 @@ pub mod circuit;
 pub mod frame_flex;
 pub mod grid_compiler;
 pub mod math;
+pub mod salvage;
 pub mod sim;
 pub mod terrain;
 pub mod tire3d;
@@ -29,6 +30,11 @@ pub use grid_compiler::{
     PlatingMode, GRID_CELL_M,
 };
 pub use math::{Mat3, Quat, Vec3};
+pub use salvage::{
+    estimate_blueprint_junk_cost, CareerLedger, CrewStatus, DeckhandTelemetry, DroneStatus,
+    JunkCluster, PatrolDrone, PodState, SalvagePod, SalvageSnapshot, SalvageWorld, TechByte,
+    WinchInput, WinchMode, WinchPhase, WinchTelemetry, WinchTier,
+};
 pub use sim::{ControlInput, Quicksave, SimWorld, DEFAULT_DT};
 pub use terrain::{sample_flat_lane, sample_proving_yard, SurfaceId};
 pub use world_props::{PropKind, PropTelemetry, WorldPropsSnapshot};
@@ -675,5 +681,172 @@ mod tests {
         let s_overload = analyze_blueprint(&grid.compile_default());
         assert!(s_overload.used_kw > s_overload.generated_kw);
         assert!(s_overload.power_efficiency < 0.90);
+    }
+
+    /// Phase 2 Economy: uncommitted "Dry-Fit" edits refund 100%, committed welds lose 40% to slag (60% yield),
+    /// and Foundry Tech Bytes upgrade yield 60% -> 85% -> 100% (plus brute-force Junk crafting!).
+    #[test]
+    fn salvage_dry_fit_vs_committed_recycling_yield_and_foundry_mastery() {
+        let base_grid = GridBlueprint::preset_cab_nucleus();
+        let base_bp = base_grid.compile_default();
+
+        let mut world = SimWorld::new(base_bp.clone());
+        world.salvage.start_career_mode(&base_bp);
+        assert_eq!(world.salvage.career.recycling_yield_pct(), 60);
+        let start_bits = world.salvage.career.junk_bits;
+
+        // 1) Add 4 hull blocks in the workbench ("Dry-Fit") -> spends Junk Bits
+        let mut expanded = base_grid.clone();
+        expanded.add_cell([1, 0, 0], CellShape::Block); // symmetric pair (+2 cells)
+        expanded.add_cell([1, 0, -1], CellShape::Block); // symmetric pair (+2 cells)
+        let expanded_bp = expanded.compile_default();
+        let delta_spend = world
+            .salvage
+            .career
+            .try_apply_build_cost(&expanded_bp)
+            .expect("sufficient starter bits");
+        assert!(delta_spend < -100);
+        let after_spend = world.salvage.career.junk_bits;
+        assert_eq!(after_spend, (start_bits as i32 + delta_spend) as u32);
+
+        // 2) Strip back BEFORE committing welds -> 100% Dry-Fit refund (zero misclick penalty!)
+        let refund_dry = world
+            .salvage
+            .career
+            .try_apply_build_cost(&base_bp)
+            .unwrap();
+        assert_eq!(refund_dry, -delta_spend);
+        assert_eq!(world.salvage.career.junk_bits, start_bits);
+
+        // 3) Re-add blocks, COMMIT welds for Drive, then strip back -> 60% yield (40% slag loss!)
+        let _ = world.salvage.career.try_apply_build_cost(&expanded_bp).unwrap();
+        world.salvage.career.commit_welds_for_drive();
+        let refund_committed = world
+            .salvage
+            .career
+            .try_apply_build_cost(&base_bp)
+            .unwrap();
+        let spent = (-delta_spend) as u32;
+        assert_eq!(refund_committed as u32, (spent * 60) / 100);
+
+        // 4) Unlock PlasmaTorch (85%) -> CryoFoundry (100% full mastery) + Brute-force Junk craft!
+        world.salvage.career.unlocked_bytes.push(TechByte::PlasmaTorch);
+        assert_eq!(world.salvage.career.recycling_yield_pct(), 85);
+        world.salvage.career.junk_bits = 800;
+        let crafted = world
+            .salvage
+            .career
+            .scrape_together_next_byte()
+            .expect("craft byte from 750 pennies");
+        assert_eq!(crafted, TechByte::WinchMk2);
+        assert_eq!(world.salvage.career.junk_bits, 50);
+        world.salvage.career.unlocked_bytes.push(TechByte::CryoFoundry);
+        assert_eq!(world.salvage.career.recycling_yield_pct(), 100);
+    }
+
+    /// Phase 2 Winch & Crew: Manual Harpoon latches >2.5x faster than Auto-Mag, Deckhand boosts latch rate,
+    /// and a >1.8G chassis hit interrupts an in-progress latch!
+    #[test]
+    fn salvage_dual_mode_winch_manual_faster_than_auto_and_impact_interrupts_latch() {
+        // Spawn Skeletal Scout right beside Zone 1 Pod 101 (-11.5, _, -20.5)
+        let mut w_auto = SimWorld::new(Blueprint::preset_skeletal_runner());
+        w_auto.reset_on_pad(Vec3::new(-11.5, 0.0, -14.5), 0.0);
+        w_auto.salvage.winch_tier = WinchTier::Mk1ScrapWire;
+        w_auto.salvage.winch_mode = WinchMode::AutoMag;
+
+        let mut w_manual = SimWorld::new(Blueprint::preset_skeletal_runner());
+        w_manual.reset_on_pad(Vec3::new(-11.5, 0.0, -14.5), 0.0);
+        w_manual.salvage.winch_tier = WinchTier::Mk1ScrapWire;
+        w_manual.salvage.winch_mode = WinchMode::ManualSkill;
+        w_manual.winch_input.fire_edge = true;
+
+        let mut auto_ticks = 0u32;
+        for t in 1..=600 {
+            w_auto.winch_input.aim_origin = w_auto.pos;
+            w_auto.winch_input.aim_dir = Vec3::FORWARD;
+            w_auto.step(ControlInput::default(), DEFAULT_DT);
+            if matches!(w_auto.salvage.winch_phase, WinchPhase::Tethered { .. }) {
+                auto_ticks = t;
+                break;
+            }
+        }
+
+        let mut manual_ticks = 0u32;
+        for t in 1..=600 {
+            w_manual.winch_input.aim_origin = w_manual.pos;
+            w_manual.winch_input.aim_dir = Vec3::FORWARD;
+            w_manual.step(ControlInput::default(), DEFAULT_DT);
+            if matches!(w_manual.salvage.winch_phase, WinchPhase::Tethered { .. }) {
+                manual_ticks = t;
+                break;
+            }
+        }
+
+        assert!(
+            manual_ticks > 0 && auto_ticks > manual_ticks * 2,
+            "Manual harpoon ({manual_ticks} ticks) should clamp >2x faster than Auto-Mag ({auto_ticks} ticks)"
+        );
+
+        // Verify >1.8G hit mid-latch immediately aborts/interrupts the latch sequence!
+        let mut w_hit = SimWorld::new(Blueprint::preset_skeletal_runner());
+        w_hit.reset_on_pad(Vec3::new(-11.5, 0.0, -14.5), 0.0);
+        w_hit.salvage.winch_tier = WinchTier::Mk1ScrapWire;
+        w_hit.salvage.winch_mode = WinchMode::AutoMag;
+        for _ in 0..30 {
+            w_hit.winch_input.aim_origin = w_hit.pos;
+            w_hit.winch_input.aim_dir = Vec3::FORWARD;
+            w_hit.step(ControlInput::default(), DEFAULT_DT);
+        }
+        assert!(matches!(
+            w_hit.salvage.winch_phase,
+            WinchPhase::Latching { .. }
+        ));
+        w_hit.impact_g = 2.4; // Simulate combat ram impact!
+        w_hit.step(ControlInput::default(), DEFAULT_DT);
+        assert!(
+            matches!(w_hit.salvage.winch_phase, WinchPhase::Cooldown { .. }),
+            "Chassis hit >1.8G must interrupt an active salvage latch, got {:?}",
+            w_hit.salvage.winch_phase
+        );
+    }
+
+    /// Phase 2 Stealth & Extraction: Lights-off Pitch Night cuts patrol drone detection radius below 10m
+    /// (vs >26m with floodlights blazing), and delivering an intact pod to the Service Bay unlocks its Byte!
+    #[test]
+    fn salvage_night_stealth_reduces_drone_aggro_range_and_extraction_unlocks_byte() {
+        // Build a stealth rig with 0 floodlights vs a loud rig with 2 floodlights
+        let mut stealth_grid = GridBlueprint::preset_skeletal_runner();
+        stealth_grid
+            .accessories
+            .retain(|a| a.kind != AccessoryKind::Floodlight);
+        let mut w_stealth = SimWorld::new(stealth_grid.compile_default());
+        w_stealth.winch_input.night_mode = true;
+        w_stealth.step(ControlInput::default(), DEFAULT_DT);
+
+        let mut w_loud = SimWorld::new(Blueprint::preset_skeletal_runner());
+        w_loud.winch_input.night_mode = true;
+        w_loud.step(ControlInput::default(), DEFAULT_DT);
+
+        assert!(
+            w_stealth.salvage.stealth_radius_m < 10.0 && w_loud.salvage.stealth_radius_m > 26.0,
+            "Pitch-night lights-off signature ({:.1}m) should be much stealthier than floodlights-on ({:.1}m)",
+            w_stealth.salvage.stealth_radius_m,
+            w_loud.salvage.stealth_radius_m
+        );
+
+        // Move Pod 101 into the Service Bay pad (|x|<5.7, |z|<5.7) -> verify Byte unlock + bonus Junk!
+        w_stealth.salvage.start_career_mode(&w_stealth.blueprint);
+        let pre_bits = w_stealth.salvage.career.junk_bits;
+        w_stealth.salvage.pods[0].pos = [0.0, 0.5, -2.0];
+        w_stealth.step(ControlInput::default(), DEFAULT_DT);
+        assert_eq!(w_stealth.salvage.pods[0].state, PodState::Extracted);
+        assert!(
+            w_stealth
+                .salvage
+                .career
+                .unlocked_bytes
+                .contains(&TechByte::WinchMk2)
+        );
+        assert!(w_stealth.salvage.career.junk_bits > pre_bits + 150);
     }
 }

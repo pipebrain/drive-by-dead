@@ -102,6 +102,7 @@ pub enum AccessoryKind {
     Floodlight,
     RadarCam,
     Winch,
+    Deckhand,
 }
 
 impl AccessoryKind {
@@ -110,6 +111,7 @@ impl AccessoryKind {
             "floodlight" | "light" => Some(Self::Floodlight),
             "radar_cam" | "radar" | "cam" => Some(Self::RadarCam),
             "winch" => Some(Self::Winch),
+            "deckhand" | "crew" => Some(Self::Deckhand),
             _ => None,
         }
     }
@@ -119,6 +121,7 @@ impl AccessoryKind {
             Self::Floodlight => MountKind::Floodlight,
             Self::RadarCam => MountKind::RadarCam,
             Self::Winch => MountKind::Winch,
+            Self::Deckhand => MountKind::DeckhandBerth,
         }
     }
 }
@@ -325,6 +328,11 @@ impl GridBlueprint {
                     pos: [0.45, 1.85, -0.50],
                     kind: AccessoryKind::Floodlight,
                 },
+                GridAccessory {
+                    id: 23,
+                    pos: [0.65, 1.00, 0.50],
+                    kind: AccessoryKind::Deckhand,
+                },
             ],
             drivetrain: DrivetrainArchetype::AwdLsd,
             suspension: SuspensionKind::Coilover,
@@ -491,6 +499,14 @@ impl GridBlueprint {
                         id: next_id,
                         pos: (np + m.effective_offset()).to_array(),
                         kind: AccessoryKind::Winch,
+                    });
+                    next_id += 1;
+                }
+                MountKind::DeckhandBerth => {
+                    accessories.push(GridAccessory {
+                        id: next_id,
+                        pos: (np + m.effective_offset()).to_array(),
+                        kind: AccessoryKind::Deckhand,
                     });
                     next_id += 1;
                 }
@@ -749,7 +765,8 @@ impl GridBlueprint {
             snap_quarter(pos[2]).clamp(-4.75, 4.75),
         ];
         let had = self.toggle_single_accessory(p, kind);
-        if self.symmetry_x && p[0].abs() > 0.18 {
+        let mirror_kind = matches!(kind, AccessoryKind::Floodlight);
+        if self.symmetry_x && mirror_kind && p[0].abs() > 0.18 {
             let mp = [-p[0], p[1], p[2]];
             if had {
                 self.accessories.retain(|a| {

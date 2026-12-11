@@ -3,6 +3,7 @@ use crate::blueprint::{Blueprint, MountKind, SuspensionKind};
 use crate::circuit::{CircuitProgress, CIRCUIT_START_POS, CIRCUIT_START_YAW};
 use crate::frame_flex::{FrameFlexSolver, StrutTelemetry};
 use crate::math::{Mat3, Quat, Vec3};
+use crate::salvage::{SalvageWorld, WinchInput};
 use crate::terrain::{sample_proving_yard, SurfaceId, TerrainSample};
 use crate::tire3d::{
     distribute_differential_torques, evaluate_dugoff_3d_forces,
@@ -84,6 +85,8 @@ pub struct SimWorld {
     pub impact_g: f32,
     pub hull_scrape_ticks: u32,
     pub circuit: CircuitProgress,
+    pub salvage: SalvageWorld,
+    pub winch_input: WinchInput,
     pub active_surface: SurfaceId,
     pub wheels: Vec<WheelTelemetry>,
     pub tracks: Vec<TrackTelemetry>,
@@ -112,6 +115,8 @@ impl SimWorld {
             impact_g: 0.0,
             hull_scrape_ticks: 0,
             circuit: CircuitProgress::default(),
+            salvage: SalvageWorld::new(),
+            winch_input: WinchInput::default(),
             active_surface: SurfaceId::ServiceBay,
             wheels: Vec::new(),
             tracks: Vec::new(),
@@ -167,6 +172,7 @@ impl SimWorld {
         self.impact_g = 0.0;
         self.hull_scrape_ticks = 0;
         self.circuit = CircuitProgress::default();
+        self.salvage.reset_on_bay_return();
         self.wheel_relax_ux = vec![0.0; self.blueprint.wheels.len()];
         self.wheel_relax_uy = vec![0.0; self.blueprint.wheels.len()];
 
@@ -453,7 +459,14 @@ impl SimWorld {
         };
 
         // 3. Pre-pass: Differential Torque Allocation for Independent Chained Wheels!
-        let power_eff = self.summary.power_efficiency.clamp(0.45, 1.0);
+        let live_used_kw = self.summary.used_kw + self.salvage.active_draw_kw;
+        let power_eff = if self.summary.motor_count == 0 {
+            0.0
+        } else if live_used_kw <= self.summary.generated_kw + 0.01 {
+            1.0
+        } else {
+            (self.summary.generated_kw / live_used_kw.max(1.0)).clamp(0.45, 1.0)
+        };
         let motor_torque_each = 4_100.0_f32 * power_eff;
         let has_steered_wheels = self.summary.steered_wheel_count > 0;
         let dual_tracks = self.blueprint.tracks.len() >= 2;
@@ -1072,6 +1085,40 @@ impl SimWorld {
         }
         if scraped_ground_this_tick {
             self.hull_scrape_ticks += 1;
+        }
+
+        // 6b. Phase 2 Salvage Extraction, Dual-Mode Winch Cable Tension, Deckhand Runner & Stealth Patrol Drones
+        if use_world_props && self.workshop_breakable {
+            let w_in = self.winch_input;
+            self.winch_input.fire_edge = false;
+            self.winch_input.release_edge = false;
+            self.winch_input.deploy_crew_edge = false;
+            let salv_forces = self.salvage.step(
+                &self.blueprint,
+                &self.flex,
+                self.pos,
+                self.rot,
+                self.lin_vel,
+                self.ang_vel,
+                self.summary.sprung.center_of_mass,
+                self.summary.gross_mass.max(mass),
+                self.impact_g,
+                power_eff,
+                self.summary.floodlight_count,
+                self.circuit.active,
+                w_in,
+                dt,
+            );
+            total_force += salv_forces.chassis_force_world;
+            total_torque += salv_forces.chassis_torque_world;
+            if salv_forces.rammer_impulse_world.length_sq() > 1.0 {
+                total_force += salv_forces.rammer_impulse_world * (1.0 / dt);
+            }
+            if let Some((wn_idx, wf_local)) = salv_forces.winch_node_force {
+                if wn_idx < node_ext_forces_local.len() {
+                    node_ext_forces_local[wn_idx] += wf_local;
+                }
+            }
         }
 
         // 7. 6-DOF Rigid-Body Integration + Rapier3D Destructible Workshop / Prop Collision Coupling

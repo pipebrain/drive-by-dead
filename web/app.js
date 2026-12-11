@@ -79,7 +79,26 @@ async function boot() {
   const btnModeToggle = document.getElementById('btnModeToggle');
   const btnCamera = document.getElementById('btnCamera');
   const btnNightMode = document.getElementById('btnNightMode');
+  const btnCareerToggle = document.getElementById('btnCareerToggle');
   const btnEnterVR = document.getElementById('btnEnterVR');
+  const salvageReticle = document.getElementById('salvageReticle');
+  const reticleRing = document.getElementById('reticleRing');
+  const reticleReadout = document.getElementById('reticleReadout');
+  const winchDriveBar = document.getElementById('winchDriveBar');
+  const btnWinchMode = document.getElementById('btnWinchMode');
+  const btnWinchFire = document.getElementById('btnWinchFire');
+  const btnWinchDrop = document.getElementById('btnWinchDrop');
+  const btnDeployCrew = document.getElementById('btnDeployCrew');
+  const lblJunkBits = document.getElementById('lblJunkBits');
+  const lblRecycleYield = document.getElementById('lblRecycleYield');
+  const lblRigCost = document.getElementById('lblRigCost');
+  const lblStealthSig = document.getElementById('lblStealthSig');
+  const valWinchTier = document.getElementById('valWinchTier');
+  const btnWinchTierPrev = document.getElementById('btnWinchTierPrev');
+  const btnWinchTierNext = document.getElementById('btnWinchTierNext');
+  const byteUnlockList = document.getElementById('byteUnlockList');
+  const btnScrapeByte = document.getElementById('btnScrapeByte');
+  const btnRespawnSalvage = document.getElementById('btnRespawnSalvage');
   const gamepadBadge = document.getElementById('gamepadBadge');
   const btnNucleus = document.getElementById('btnNucleus');
   const chkSymmetry = document.getElementById('chkSymmetry');
@@ -180,6 +199,7 @@ async function boot() {
     proDrawerOpen: false,
     steerVisual: 0,
     autopilot: false,
+    holdWinchReel: false,
   };
 
   const cam = {
@@ -229,6 +249,58 @@ async function boot() {
     }
   }
   btnNightMode.addEventListener('click', toggleNightMode);
+
+  let lastSalvageEvent = null;
+  btnCareerToggle?.addEventListener('click', () => {
+    snapshotRadarBeforeEdit();
+    const isCareer = sim.toggle_career_mode();
+    if (uiState.mode === 'drive') {
+      toggleBuildDrive();
+    } else {
+      refreshSnapshot(true);
+    }
+    syncLabInputsFromBlueprint(latestSnap.blueprint);
+    flashBanner(
+      isCareer
+        ? 'SALVAGE RUN ACTIVE — 540 JUNK BITS · 60% RECYCLE YIELD · HAUL INTACT SALVAGE BYTES!'
+        : 'SANDBOX MODE — UNLIMITED PARTS & ALL WINCH TIERS UNLOCKED!',
+      false
+    );
+  });
+
+  btnWinchMode?.addEventListener('click', () => {
+    sim.toggle_winch_mode();
+    refreshSnapshot(true);
+  });
+  btnWinchFire?.addEventListener('pointerdown', () => {
+    sim.trigger_winch_fire();
+    uiState.holdWinchReel = true;
+  });
+  window.addEventListener('pointerup', () => {
+    uiState.holdWinchReel = false;
+  });
+  btnWinchDrop?.addEventListener('click', () => {
+    sim.trigger_winch_release();
+  });
+  btnDeployCrew?.addEventListener('click', () => {
+    sim.trigger_deploy_crew();
+  });
+  btnWinchTierPrev?.addEventListener('click', () => {
+    sim.step_winch_tier(-1);
+    refreshSnapshot(true);
+  });
+  btnWinchTierNext?.addEventListener('click', () => {
+    sim.step_winch_tier(1);
+    refreshSnapshot(true);
+  });
+  btnScrapeByte?.addEventListener('click', () => {
+    sim.scrape_together_unlock();
+    refreshSnapshot(true);
+  });
+  btnRespawnSalvage?.addEventListener('click', () => {
+    sim.reset_salvage_expedition();
+    refreshSnapshot(true);
+  });
 
   btnNucleus.addEventListener('click', () => {
     snapshotRadarBeforeEdit();
@@ -460,6 +532,15 @@ async function boot() {
       returnToBay();
     } else if (k === 'p') {
       startProvingCircuit();
+    } else if (k === 'v') {
+      sim.toggle_winch_mode();
+      refreshSnapshot(true);
+    } else if (k === 'f' && uiState.mode === 'drive' && !e.repeat) {
+      sim.trigger_winch_fire();
+    } else if (k === 'x' && uiState.mode === 'drive' && !e.repeat) {
+      sim.trigger_winch_release();
+    } else if (k === 'h' && uiState.mode === 'drive' && !e.repeat) {
+      sim.trigger_deploy_crew();
     } else if (k === 'm') {
       chkSymmetry.checked = !chkSymmetry.checked;
       sim.set_symmetry(chkSymmetry.checked);
@@ -485,10 +566,13 @@ async function boot() {
 
   function toggleBuildDrive() {
     if (uiState.mode === 'build') {
+      sim.commit_welds_for_drive();
       uiState.mode = 'drive';
       uiState.hoverGhost = null;
       document.body.classList.add('mode-drive');
       builderBar.classList.add('hidden');
+      if (salvageReticle) salvageReticle.hidden = false;
+      if (winchDriveBar) winchDriveBar.hidden = false;
       btnModeToggle.textContent = 'BACK TO WORKBENCH ⏎';
       btnModeToggle.classList.add('driving');
       if (uiState.camMode === 'orbit') {
@@ -501,6 +585,8 @@ async function boot() {
       uiState.mode = 'build';
       document.body.classList.remove('mode-drive');
       builderBar.classList.remove('hidden');
+      if (salvageReticle) salvageReticle.hidden = true;
+      if (winchDriveBar) winchDriveBar.hidden = true;
       btnModeToggle.textContent = 'DROP BAY & DRIVE ⏎';
       btnModeToggle.classList.remove('driving');
       sim.return_to_bay();
@@ -958,7 +1044,7 @@ async function boot() {
     let best = null;
     let bestD = Infinity;
     for (const m of latestSnap.blueprint.mounts) {
-      if (!['floodlight', 'radar_cam', 'winch'].includes(m.kind)) continue;
+      if (!['floodlight', 'radar_cam', 'winch', 'deckhand_berth'].includes(m.kind)) continue;
       const np = nodeMap.get(m.node_id);
       if (!np) continue;
       const off = m.offset_override || [0, 0.14, 0];
@@ -1114,9 +1200,10 @@ async function boot() {
       }
     }
 
-    // 4. HARDPOINT GEAR (Night Floodlights, Starter Winch, Radar/Thermal Camera Pod)
+    // 4. HARDPOINT GEAR (Night Floodlights, Starter Winch, Radar/Thermal Camera Pod, Deckhand Berth)
     if (uiState.tool === 'gear') {
-      if (hitAcc && hitAcc.mount.kind === uiState.gearKind) {
+      const matchMountKind = uiState.gearKind === 'deckhand' ? 'deckhand_berth' : uiState.gearKind;
+      if (hitAcc && hitAcc.mount.kind === matchMountKind) {
         snapshotRadarBeforeEdit();
         const ga = latestSnap.blueprint.grid_spec?.accessories?.find(
           (a) => Math.hypot(a.pos[0] - hitAcc.localPos[0], a.pos[1] - hitAcc.localPos[1], a.pos[2] - hitAcc.localPos[2]) < 0.28
@@ -1596,6 +1683,112 @@ async function boot() {
       warningList.innerHTML = s.radar.warnings.map((w) => `<li>${w}</li>`).join('');
       renderCockpitSlotButtons(snap);
     }
+
+    // Live Salvage / Winch / Deckhand / Bits-vs-Bytes Foundry HUD (60 Hz + Structural)
+    const salv = snap.salvage;
+    if (salv) {
+      if (salv.last_event && salv.last_event !== lastSalvageEvent) {
+        lastSalvageEvent = salv.last_event;
+        const isWarn = salv.last_event.includes('LOCKED')
+          || salv.last_event.includes('NEED ')
+          || salv.last_event.includes('SNAPPED')
+          || salv.last_event.includes('INTERRUPTED')
+          || salv.last_event.includes('SHATTERED');
+        flashBanner(salv.last_event, isWarn);
+      } else if (!salv.last_event) {
+        lastSalvageEvent = null;
+      }
+
+      const c = salv.career;
+      const w = salv.winch;
+      if (btnCareerToggle) {
+        btnCareerToggle.textContent = c.career_mode
+          ? `⚙ SALVAGE RUN (${c.junk_bits} BITS)`
+          : '⚙ MODE: SANDBOX';
+        btnCareerToggle.classList.toggle('is-career', !!c.career_mode);
+      }
+      if (btnWinchMode) {
+        btnWinchMode.textContent = w.mode === 'manual_skill'
+          ? 'WINCH: MANUAL SKILL (V)'
+          : 'WINCH: AUTO-MAG (V)';
+      }
+      if (btnDeployCrew) {
+        const cs = salv.crew?.status || 'no_berth';
+        const crewLbl = cs === 'no_berth'
+          ? '👷 NO BERTH'
+          : (cs === 'aboard'
+            ? '👷 DEPLOY CREW (H)'
+            : (cs === 'knocked_down' ? '👷 CREW DOWN!' : '👷 RECALL CREW (H)'));
+        btnDeployCrew.textContent = crewLbl;
+      }
+
+      if (salvageReticle && winchDriveBar) {
+        const showSalvHud = uiState.mode === 'drive' && !snap.circuit?.active;
+        salvageReticle.hidden = !showSalvHud;
+        winchDriveBar.hidden = !showSalvHud;
+        if (showSalvHud) {
+          const ph = w.phase;
+          const aimedPod = w.aim_target_id != null
+            ? salv.pods.find((p) => p.id === w.aim_target_id)
+            : null;
+          reticleRing.className = 'reticle-ring';
+          if (ph && typeof ph === 'object' && ph.tethered) {
+            reticleRing.classList.add('tethered');
+            const tPod = salv.pods.find((p) => p.id === ph.tethered.pod_id);
+            const pName = tPod ? `${tPod.name} (${Math.round(tPod.integrity_pct)}%)` : 'POD';
+            reticleReadout.textContent = `🪝 HAULING ${pName} · TENSION ${w.tension_kn.toFixed(1)}/${w.break_load_kn.toFixed(0)} kN · RETURN TO BAY!`;
+          } else if (ph && typeof ph === 'object' && ph.latching) {
+            reticleRing.classList.add('locked');
+            const pct = Math.round((ph.latching.progress || 0) * 100);
+            const boost = w.crew_rigging_boost ? ' (👷 2.5× CREW!)' : '';
+            reticleReadout.textContent = `⚡ MAG-LATCHING ${pct}%${boost} — HOLD RANGE & AVOID HITS!`;
+          } else if (aimedPod) {
+            reticleRing.classList.add(w.aim_in_range ? 'locked' : 'out-range');
+            const actHint = w.aim_in_range
+              ? (w.mode === 'manual_skill' ? 'PRESS [F] HARPOON!' : 'AUTO-MAG READY (SLOW DOWN)')
+              : `APPROACH (${w.aim_target_dist_m.toFixed(1)}m)`;
+            reticleReadout.textContent = `◎ ${aimedPod.name} · ${Math.round(aimedPod.integrity_pct)}% INTACT · ${actHint}`;
+          } else {
+            const rem = salv.pods.filter((p) => p.state === 'in_field').length;
+            reticleReadout.textContent = `AIM AT SALVAGE PODS (${rem} IN YARD) · SIG ${(salv.stealth_radius_m || 18.5).toFixed(1)}m`;
+          }
+        }
+      }
+
+      if (updateStructuralDom || snap.tick % 15 === 0) {
+        if (lblJunkBits) lblJunkBits.textContent = c.career_mode ? `${c.junk_bits} BITS` : `∞ (${c.junk_bits})`;
+        if (lblRecycleYield) lblRecycleYield.textContent = `${c.career_mode ? (c.unlocked_bytes.includes('cryo_foundry') ? 100 : (c.unlocked_bytes.includes('plasma_torch') ? 85 : 60)) : 100}%`;
+        if (lblRigCost) {
+          const dry = c.current_rig_cost > c.committed_rig_cost;
+          lblRigCost.textContent = `${c.current_rig_cost}B${c.career_mode ? (dry ? ' (DRY)' : ' (WELD)') : ''}`;
+        }
+        if (lblStealthSig) {
+          const sig = salv.stealth_radius_m || 18.5;
+          lblStealthSig.textContent = sig < 11 ? `${sig.toFixed(1)}m STEALTH` : (sig > 25 ? `${sig.toFixed(1)}m LOUD` : `${sig.toFixed(1)}m`);
+        }
+        if (valWinchTier) {
+          const shortTier = {
+            mk1_scrap_wire: 'MK1 · WIRE (10.5m/16kN)',
+            mk2_electro_hawser: 'MK2 · HAWSER (17m/28kN)',
+            mk3_harpoon_crane: 'MK3 · HARPOON (25.5m/46kN)',
+          };
+          valWinchTier.textContent = shortTier[w.tier] || w.tier;
+        }
+        if (byteUnlockList) {
+          const allBytes = [
+            ['winch_mk2', '01 · Mag-Hawser Mk2 & Sheet Skin'],
+            ['plasma_torch', '02 · Plasma Torch (85% Recycle)'],
+            ['thermal_radar', '03 · Thermal Radar & Baja Arms'],
+            ['locked_spool', '04 · Locked 4x4 & Monster Tires'],
+            ['cryo_foundry', '05 · Master Foundry (100% + Mk3)'],
+          ];
+          byteUnlockList.innerHTML = allBytes.map(([slug, title]) => {
+            const has = !c.career_mode || c.unlocked_bytes.includes(slug);
+            return `<div class="byte-chip ${has ? 'unlocked' : ''}"><span>${title}</span><span>${has ? '✓ READY' : 'LOCKED'}</span></div>`;
+          }).join('');
+        }
+      }
+    }
   }
 
   function refreshSnapshot(updateDom = false) {
@@ -1768,6 +1961,9 @@ async function boot() {
       cam.pitch = 0.36;
     });
 
+    if (uiState.mode === 'drive') {
+      latchButton('padFireWinch', btnPressed(4), () => sim.trigger_winch_fire());
+    }
     if (uiState.mode === 'build') {
       latchButton('lb', btnPressed(4), () => {
         snapshotRadarBeforeEdit();
@@ -1914,6 +2110,24 @@ async function boot() {
       const ctrl = isDriving
         ? readDriveControls(xrInputs, usbPadCtrl)
         : { throttle: 0, brake: 0, steer: 0, handbrake: false };
+      const aimDir = normalize3([
+        lastTargetPos[0] - lastEyePos[0],
+        lastTargetPos[1] - lastEyePos[1],
+        lastTargetPos[2] - lastEyePos[2],
+      ]);
+      const reelIn = isDriving && (keys.has('f') || keys.has('e') || uiState.holdWinchReel);
+      const payOut = isDriving && keys.has('g');
+      sim.set_winch_frame_state(
+        lastEyePos[0],
+        lastEyePos[1],
+        lastEyePos[2],
+        aimDir[0],
+        aimDir[1],
+        aimDir[2],
+        reelIn,
+        payOut,
+        !!uiState.nightMode
+      );
       sim.step_ticks(
         ticks,
         ctrl.throttle,

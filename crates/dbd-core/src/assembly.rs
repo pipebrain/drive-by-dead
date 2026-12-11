@@ -121,6 +121,8 @@ pub struct AssemblySummary {
     pub power_efficiency: f32,
     pub visibility_pct: f32,
     pub floodlight_count: usize,
+    pub winch_count: usize,
+    pub deckhand_count: usize,
     pub radar: CompromiseRadar,
 }
 
@@ -168,6 +170,8 @@ pub fn analyze_blueprint(bp: &Blueprint) -> AssemblySummary {
     let mut armor_mass_kg = 0.0_f32;
     let mut radar_cam_count = 0usize;
     let mut floodlight_count = 0usize;
+    let mut winch_count = 0usize;
+    let mut deckhand_count = 0usize;
 
     for m in &bp.mounts {
         if let Some(np) = bp.node_pos(m.node_id) {
@@ -181,6 +185,10 @@ pub fn analyze_blueprint(bp: &Blueprint) -> AssemblySummary {
                 radar_cam_count += 1;
             } else if m.kind == MountKind::Floodlight {
                 floodlight_count += 1;
+            } else if m.kind == MountKind::Winch {
+                winch_count += 1;
+            } else if m.kind == MountKind::DeckhandBerth {
+                deckhand_count += 1;
             }
             used_kw += m.kind.power_draw_kw();
             cuboids.push(CuboidPart {
@@ -349,6 +357,8 @@ pub fn analyze_blueprint(bp: &Blueprint) -> AssemblySummary {
         power_efficiency,
         visibility_pct,
         floodlight_count,
+        winch_count,
+        deckhand_count,
         radar,
     }
 }
