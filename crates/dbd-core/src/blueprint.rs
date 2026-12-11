@@ -2,7 +2,7 @@ use crate::math::Vec3;
 use serde::{Deserialize, Serialize};
 
 pub const LATTICE_STEP: f32 = 0.25;
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -61,7 +61,7 @@ impl WheelSize {
         match self {
             WheelSize::Small => 0.22,
             WheelSize::Standard => 0.32,
-            WheelSize::Monster => 0.52,
+            WheelSize::Monster => 0.54,
         }
     }
 
@@ -69,15 +69,21 @@ impl WheelSize {
         match self {
             WheelSize::Small => 18.0,
             WheelSize::Standard => 30.0,
-            WheelSize::Monster => 58.0,
+            WheelSize::Monster => 62.0,
         }
+    }
+
+    pub fn rotational_inertia(self) -> f32 {
+        // Thick-walled tire+rim cylinder approximation: I = 0.62 * m * r^2
+        let r = self.radius_m();
+        0.62 * self.mass_kg() * r * r
     }
 
     pub fn rest_travel_m(self) -> f32 {
         match self {
             WheelSize::Small => 0.34,
-            WheelSize::Standard => 0.44,
-            WheelSize::Monster => 0.58,
+            WheelSize::Standard => 0.46,
+            WheelSize::Monster => 0.62,
         }
     }
 
@@ -89,10 +95,23 @@ impl WheelSize {
         }
     }
 
-    pub fn damper_c(self) -> f32 {
+    pub fn damper_c_bump(self) -> f32 {
         match self {
-            WheelSize::Small => 3_100.0,
-            WheelSize::Standard => 3_800.0,
+            WheelSize::Small => 2_100.0,
+            WheelSize::Standard => 2_600.0,
+            WheelSize::Monster => 3_400.0,
+        }
+    }
+
+    pub fn damper_c_rebound(self) -> f32 {
+        // Real off-road shock ratio: ~2.3x rebound vs compression prevents pogo bounce!
+        self.damper_c_bump() * 2.3
+    }
+
+    pub fn nominal_load_n(self) -> f32 {
+        match self {
+            WheelSize::Small => 2_200.0,
+            WheelSize::Standard => 3_200.0,
             WheelSize::Monster => 4_800.0,
         }
     }
@@ -106,6 +125,139 @@ impl WheelSize {
             WheelSize::Small => WheelSize::Standard,
             WheelSize::Standard => WheelSize::Monster,
             WheelSize::Monster => WheelSize::Small,
+        }
+    }
+}
+
+/// 3D Tire Carcass Model (Pneumatic air-spring radial compliance vs. high-stiffness Solid Rubber/Rim).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum TireKind {
+    #[default]
+    Pneumatic,
+    Solid,
+}
+
+impl TireKind {
+    /// Unsprung radial carcass stiffness K_t [N/m] in series with suspension spring K_s.
+    pub fn radial_stiffness(self) -> f32 {
+        match self {
+            TireKind::Pneumatic => 135_000.0,
+            TireKind::Solid => 460_000.0,
+        }
+    }
+
+    pub fn grip_multiplier(self) -> f32 {
+        match self {
+            TireKind::Pneumatic => 1.04,
+            TireKind::Solid => 0.89,
+        }
+    }
+
+    /// Dugoff longitudinal & lateral bristle stiffness scaling relative to normal load.
+    pub fn cornering_stiffness_factor(self) -> (f32, f32) {
+        match self {
+            // (Cx / Fz, Cy / Fz): pneumatic builds slip progressively; solid snaps sharper
+            TireKind::Pneumatic => (11.5, 9.8),
+            TireKind::Solid => (16.5, 13.5),
+        }
+    }
+
+    pub fn relaxation_length_m(self) -> (f32, f32) {
+        match self {
+            TireKind::Pneumatic => (0.22, 0.28),
+            TireKind::Solid => (0.09, 0.12),
+        }
+    }
+
+    /// How strongly high-frequency curb impacts transmit shock into the steel frame beams!
+    pub fn shock_transmission(self) -> f32 {
+        match self {
+            TireKind::Pneumatic => 0.55,
+            TireKind::Solid => 1.35,
+        }
+    }
+
+    pub fn cycle_next(self) -> Self {
+        match self {
+            TireKind::Pneumatic => TireKind::Solid,
+            TireKind::Solid => TireKind::Pneumatic,
+        }
+    }
+}
+
+/// 3D Suspension Linkage Kinematics & Cross-Wheel Coupling.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum SuspensionKind {
+    /// Independent progressive coilover + digressive bump/rebound shock
+    #[default]
+    Coilover,
+    /// Pivoting trailing swing-arm: anti-squat on throttle, dynamic camber on travel, softer bump eating
+    TrailingArm,
+    /// Solid Live Axle + Anti-Roll Bar coupling left & right paired wheels
+    LiveAxle,
+}
+
+impl SuspensionKind {
+    pub fn cycle_next(self) -> Self {
+        match self {
+            SuspensionKind::Coilover => SuspensionKind::TrailingArm,
+            SuspensionKind::TrailingArm => SuspensionKind::LiveAxle,
+            SuspensionKind::LiveAxle => SuspensionKind::Coilover,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            SuspensionKind::Coilover => "COILOVER",
+            SuspensionKind::TrailingArm => "TRAILING ARM",
+            SuspensionKind::LiveAxle => "LIVE AXLE + ARB",
+        }
+    }
+}
+
+/// Drivetrain Differential behavior across driven wheels on an axle / motor chain group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum DiffKind {
+    /// Equal torque split -> vents power out a spinning wheel on slick oil/airborne wheel!
+    Open,
+    /// Arcade-friendly clutch-pack LSD (biases up to 3.5:1 torque to the gripping wheel)
+    #[default]
+    LimitedSlip,
+    /// Welded punk-scrap spool -> locks left/right wheel speeds together (claws out of ice, understeers on tarmac)
+    Locked,
+}
+
+/// Real-math -> Arcade-fun live tuning knobs persisted with the blueprint!
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct PhysicsTuning {
+    pub diff: DiffKind,
+    /// Multiplier on suspension spring stiffness [0.4 .. 2.2]
+    pub spring_scale: f32,
+    /// Multiplier on damper forces [0.4 .. 2.2]
+    pub damping_scale: f32,
+    /// Arcade multiplier on Dugoff tire peak friction [0.5 .. 1.8]
+    pub grip_scale: f32,
+    /// Enable 3D co-rotational Euler-Bernoulli / axial truss frame flex & stress
+    pub frame_flex: bool,
+    /// Enable permanent plastic frame bending & weld snapping past ultimate stress
+    pub allow_fracture: bool,
+    /// Multiplier on steel tube yield/break strength [0.35 = fragile scrap .. 3.0 = tank steel]
+    pub weld_toughness: f32,
+}
+
+impl Default for PhysicsTuning {
+    fn default() -> Self {
+        Self {
+            diff: DiffKind::LimitedSlip,
+            spring_scale: 1.0,
+            damping_scale: 1.0,
+            grip_scale: 1.08,
+            frame_flex: true,
+            allow_fracture: true,
+            weld_toughness: 1.0,
         }
     }
 }
@@ -132,8 +284,6 @@ impl CockpitModule {
     }
 }
 
-/// 5 interior mounting rails inside the sealed biostasis cockpit:
-/// [0] Left Bulkhead, [1] Left Dash, [2] Center Console, [3] Right Dash, [4] Overhead Rail.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CockpitLayout {
     pub slots: [CockpitModule; 5],
@@ -143,11 +293,11 @@ impl Default for CockpitLayout {
     fn default() -> Self {
         Self {
             slots: [
-                CockpitModule::BiostasisPod, // Left Bulkhead: bubbling life-support canister
-                CockpitModule::RadarHex,     // Left Dash: Armored Core / Pokemon compromise radar
-                CockpitModule::Workbench,    // Center Console: 1:10 live miniature builder tray
-                CockpitModule::PanicBox,     // Right Dash: chunky Drive/Bay & Quickload switchbox
-                CockpitModule::Empty,        // Overhead Rail: open mount user can move stuff onto!
+                CockpitModule::BiostasisPod,
+                CockpitModule::RadarHex,
+                CockpitModule::Workbench,
+                CockpitModule::PanicBox,
+                CockpitModule::Empty,
             ],
         }
     }
@@ -166,10 +316,6 @@ impl CockpitLayout {
         if a < 5 && b < 5 {
             self.slots.swap(a, b);
         }
-    }
-
-    pub fn find_module(&self, target: CockpitModule) -> Option<usize> {
-        self.slots.iter().position(|&m| m == target)
     }
 }
 
@@ -204,6 +350,10 @@ pub struct WheelMount {
     pub id: u32,
     pub node_id: u32,
     pub size: WheelSize,
+    #[serde(default)]
+    pub tire: TireKind,
+    #[serde(default)]
+    pub suspension: SuspensionKind,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -239,6 +389,8 @@ pub struct Blueprint {
     pub tracks: Vec<TrackLoop>,
     #[serde(default)]
     pub cockpit: CockpitLayout,
+    #[serde(default)]
+    pub tuning: PhysicsTuning,
 }
 
 impl Blueprint {
@@ -259,7 +411,6 @@ impl Blueprint {
         self.mounts.iter().find(|m| m.kind == MountKind::Cab)
     }
 
-    /// Driver eye datum inside the movable sealed biostasis cockpit (chassis local metres).
     pub fn cab_eye_local(&self) -> Vec3 {
         if let Some(cab) = self.cab_mount() {
             if let Some(np) = self.node_pos(cab.node_id) {
@@ -269,7 +420,6 @@ impl Blueprint {
         Vec3::new(0.0, 1.35, -0.10)
     }
 
-    /// Center of the movable Cab block in chassis local space.
     pub fn cab_center_local(&self) -> Vec3 {
         if let Some(cab) = self.cab_mount() {
             if let Some(np) = self.node_pos(cab.node_id) {
@@ -283,7 +433,6 @@ impl Blueprint {
         self.tracks.iter().any(|t| t.wheel_ids.contains(&wheel_id))
     }
 
-    /// Find bilateral mirror node at `(-x, y, z)` within 6cm if `x.abs() > 0.12`.
     pub fn find_mirror_node(&self, node_id: u32) -> Option<u32> {
         let p = self.node_pos(node_id)?;
         if p.x.abs() < 0.12 {
@@ -303,7 +452,6 @@ impl Blueprint {
             .map(|n| n.id)
     }
 
-    /// Hard errors that prevent entering Drive (kept minimal so bad/tippy builds remain 100% legal!).
     pub fn validate_for_drive(&self) -> Result<(), Vec<String>> {
         let mut errs = Vec::new();
         let cab_count = self.mounts.iter().filter(|m| m.kind == MountKind::Cab).count();
@@ -326,8 +474,6 @@ impl Blueprint {
             Err(errs)
         }
     }
-
-    // --- Interactive Builder Operations (Spore + The Incredible Machine) ---
 
     pub fn move_node(&mut self, node_id: u32, new_pos: Vec3) {
         let snapped = Vec3::new(
@@ -415,14 +561,13 @@ impl Blueprint {
         }
     }
 
-    /// Move the single Biostasis Cab to `node_id` (or place/toggle Motor or Weight).
     pub fn place_mount(&mut self, node_id: u32, kind: MountKind) {
         if self.node_pos(node_id).is_none() {
             return;
         }
         if kind == MountKind::Cab {
-            // Relocate the single Biostasis Cockpit to this node!
-            self.mounts.retain(|m| m.node_id != node_id || m.kind == MountKind::Cab);
+            self.mounts
+                .retain(|m| m.node_id != node_id || m.kind == MountKind::Cab);
             if let Some(cab) = self.mounts.iter_mut().find(|m| m.kind == MountKind::Cab) {
                 cab.node_id = node_id;
             } else {
@@ -432,7 +577,6 @@ impl Blueprint {
             return;
         }
 
-        // For Motor or 200kg Weight: toggle/replace non-Cab mount on this node (and mirror if symmetry_x)
         let targets = self.symmetric_node_pair(node_id);
         let already_same = self
             .mounts
@@ -451,7 +595,12 @@ impl Blueprint {
             for rid in removed_ids {
                 self.chains.retain(|c| c.motor_id != rid);
             }
-            if !already_same && !self.mounts.iter().any(|m| m.node_id == tid && m.kind == MountKind::Cab) {
+            if !already_same
+                && !self
+                    .mounts
+                    .iter()
+                    .any(|m| m.node_id == tid && m.kind == MountKind::Cab)
+            {
                 let id = self.next_id();
                 self.mounts.push(PartMount {
                     id,
@@ -470,7 +619,6 @@ impl Blueprint {
         if let Some(existing) = self.wheels.iter().find(|w| w.node_id == node_id).cloned() {
             let next_size = preferred_size.unwrap_or_else(|| existing.size.cycle_next());
             if preferred_size == Some(existing.size) {
-                // Remove wheel if clicking with exact same size tool
                 for tid in targets {
                     self.remove_wheel_at_node(tid);
                 }
@@ -489,7 +637,33 @@ impl Blueprint {
                     id,
                     node_id: tid,
                     size,
+                    tire: TireKind::Pneumatic,
+                    suspension: SuspensionKind::Coilover,
                 });
+            }
+        }
+    }
+
+    pub fn cycle_wheel_suspension(&mut self, wheel_id: u32) {
+        let Some(cur) = self.wheels.iter().find(|w| w.id == wheel_id).map(|w| w.suspension) else {
+            return;
+        };
+        let next = cur.cycle_next();
+        for wid in self.symmetric_wheel_pair(wheel_id) {
+            if let Some(w) = self.wheels.iter_mut().find(|w| w.id == wid) {
+                w.suspension = next;
+            }
+        }
+    }
+
+    pub fn cycle_wheel_tire(&mut self, wheel_id: u32) {
+        let Some(cur) = self.wheels.iter().find(|w| w.id == wheel_id).map(|w| w.tire) else {
+            return;
+        };
+        let next = cur.cycle_next();
+        for wid in self.symmetric_wheel_pair(wheel_id) {
+            if let Some(w) = self.wheels.iter_mut().find(|w| w.id == wid) {
+                w.tire = next;
             }
         }
     }
@@ -577,7 +751,6 @@ impl Blueprint {
 
     pub fn toggle_steer_rod(&mut self, wheel_id: u32) {
         if self.is_wheel_in_track(wheel_id) {
-            // Wrapped track wheels are locked parallel inside the belt!
             return;
         }
         let pairs = self.symmetric_wheel_pair(wheel_id);
@@ -591,14 +764,13 @@ impl Blueprint {
                 }),
                 Some(ref s) if !s.inverted => self.steer_rods.push(SteerRod {
                     wheel_id: wid,
-                    inverted: true, // Second click flips tie-rod for counter-steer!
+                    inverted: true,
                 }),
-                Some(_) => {} // Third click removes tie-rod
+                Some(_) => {}
             }
         }
     }
 
-    /// Wrap or unwrap a shared Track Belt across two same-side wheels (and any inline wheels between them).
     pub fn toggle_track_belt(&mut self, wheel_a: u32, wheel_b: u32) {
         if wheel_a == wheel_b {
             return;
@@ -612,12 +784,10 @@ impl Blueprint {
         let (Some(pa), Some(pb)) = (self.node_pos(wa.node_id), self.node_pos(wb.node_id)) else {
             return;
         };
-        // Require wheels on the same lateral side (within 0.65m in X)
         if (pa.x - pb.x).abs() > 0.65 {
             return;
         }
 
-        // Check if already in the same track loop -> unwrap!
         if let Some(existing_idx) = self
             .tracks
             .iter()
@@ -625,7 +795,8 @@ impl Blueprint {
         {
             self.tracks.remove(existing_idx);
             if self.symmetry_x {
-                if let (Some(ma), Some(mb)) = (self.mirror_wheel(wheel_a), self.mirror_wheel(wheel_b))
+                if let (Some(ma), Some(mb)) =
+                    (self.mirror_wheel(wheel_a), self.mirror_wheel(wheel_b))
                 {
                     self.tracks
                         .retain(|t| !(t.wheel_ids.contains(&ma) && t.wheel_ids.contains(&mb)));
@@ -659,7 +830,6 @@ impl Blueprint {
         side_wheels.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
         let ids: Vec<u32> = side_wheels.into_iter().map(|(id, _)| id).collect();
 
-        // Remove any overlapping track loop or steering tie-rods on these hubs
         self.tracks
             .retain(|t| !t.wheel_ids.iter().any(|wid| ids.contains(wid)));
         self.steer_rods.retain(|s| !ids.contains(&s.wheel_id));
@@ -669,7 +839,6 @@ impl Blueprint {
     }
 
     pub fn delete_node_or_attachments(&mut self, node_id: u32) {
-        // Never delete the node currently holding the Biostasis Cab unless moving it first
         if self
             .mounts
             .iter()
@@ -686,7 +855,6 @@ impl Blueprint {
             {
                 continue;
             }
-            // First peel off wheel/mount if present; if already bare, remove the structural node & struts
             let had_wheel = self.wheels.iter().any(|w| w.node_id == tid);
             let had_mount = self.mounts.iter().any(|m| m.node_id == tid);
             if had_wheel || had_mount {
@@ -720,10 +888,13 @@ impl Blueprint {
         out
     }
 
-    fn mirror_wheel(&self, wheel_id: u32) -> Option<u32> {
+    pub fn mirror_wheel(&self, wheel_id: u32) -> Option<u32> {
         let w = self.wheels.iter().find(|w| w.id == wheel_id)?;
         let m_node = self.find_mirror_node(w.node_id)?;
-        self.wheels.iter().find(|ow| ow.node_id == m_node).map(|ow| ow.id)
+        self.wheels
+            .iter()
+            .find(|ow| ow.node_id == m_node)
+            .map(|ow| ow.id)
     }
 
     fn symmetric_wheel_pair(&self, wheel_id: u32) -> Vec<u32> {
@@ -738,22 +909,22 @@ impl Blueprint {
         out
     }
 
-    // --- Built-in Playable Presets (from Balanced Skate to Ridiculous Contraptions) ---
+    // --- Presets showcasing Triangulated Spaceframes, Live Axles, Trailing Arms, Tracks & Unbraced Cantilever Noodles ---
 
-    /// 1. Starter 4-wheel RWD + front-steer Yard Skate.
     pub fn preset_yard_skate() -> Self {
         Self {
             schema_version: SCHEMA_VERSION,
             name: "Yard Skate".into(),
             symmetry_x: true,
             nodes: vec![
-                FrameNode { id: 1, pos: [0.0, 0.75, 0.25] },   // Cab spine node
-                FrameNode { id: 2, pos: [0.0, 0.75, -1.00] },  // Front motor spine node
-                FrameNode { id: 3, pos: [0.0, 0.75, 1.50] },   // Rear spine tail
-                FrameNode { id: 4, pos: [-0.75, 0.75, -1.25] }, // FL outrigger
-                FrameNode { id: 5, pos: [0.75, 0.75, -1.25] },  // FR outrigger
-                FrameNode { id: 6, pos: [-0.75, 0.75, 1.50] },  // RL outrigger
-                FrameNode { id: 7, pos: [0.75, 0.75, 1.50] },   // RR outrigger
+                FrameNode { id: 1, pos: [0.0, 0.75, 0.25] },
+                FrameNode { id: 2, pos: [0.0, 0.75, -1.00] },
+                FrameNode { id: 3, pos: [0.0, 0.75, 1.50] },
+                FrameNode { id: 4, pos: [-0.75, 0.75, -1.25] },
+                FrameNode { id: 5, pos: [0.75, 0.75, -1.25] },
+                FrameNode { id: 6, pos: [-0.75, 0.75, 1.50] },
+                FrameNode { id: 7, pos: [0.75, 0.75, 1.50] },
+                FrameNode { id: 8, pos: [0.0, 1.25, 0.25] }, // Roll-hoop crown for truss triangulation!
             ],
             struts: vec![
                 FrameStrut { id: 10, a: 2, b: 1 },
@@ -764,20 +935,24 @@ impl Blueprint {
                 FrameStrut { id: 15, a: 3, b: 7 },
                 FrameStrut { id: 16, a: 4, b: 6 },
                 FrameStrut { id: 17, a: 5, b: 7 },
+                // Triangulated spine kingpost truss
+                FrameStrut { id: 18, a: 1, b: 8 },
+                FrameStrut { id: 19, a: 2, b: 8 },
+                FrameStrut { id: 20, a: 3, b: 8 },
             ],
             mounts: vec![
-                PartMount { id: 20, node_id: 1, kind: MountKind::Cab },
-                PartMount { id: 21, node_id: 2, kind: MountKind::Motor },
+                PartMount { id: 21, node_id: 1, kind: MountKind::Cab },
+                PartMount { id: 22, node_id: 2, kind: MountKind::Motor },
             ],
             wheels: vec![
-                WheelMount { id: 30, node_id: 4, size: WheelSize::Standard },
-                WheelMount { id: 31, node_id: 5, size: WheelSize::Standard },
-                WheelMount { id: 32, node_id: 6, size: WheelSize::Standard },
-                WheelMount { id: 33, node_id: 7, size: WheelSize::Standard },
+                WheelMount { id: 30, node_id: 4, size: WheelSize::Standard, tire: TireKind::Pneumatic, suspension: SuspensionKind::Coilover },
+                WheelMount { id: 31, node_id: 5, size: WheelSize::Standard, tire: TireKind::Pneumatic, suspension: SuspensionKind::Coilover },
+                WheelMount { id: 32, node_id: 6, size: WheelSize::Standard, tire: TireKind::Pneumatic, suspension: SuspensionKind::TrailingArm },
+                WheelMount { id: 33, node_id: 7, size: WheelSize::Standard, tire: TireKind::Pneumatic, suspension: SuspensionKind::TrailingArm },
             ],
             chains: vec![
-                DriveChain { motor_id: 21, wheel_id: 32, reversed: false },
-                DriveChain { motor_id: 21, wheel_id: 33, reversed: false },
+                DriveChain { motor_id: 22, wheel_id: 32, reversed: false },
+                DriveChain { motor_id: 22, wheel_id: 33, reversed: false },
             ],
             steer_rods: vec![
                 SteerRod { wheel_id: 30, inverted: false },
@@ -785,23 +960,23 @@ impl Blueprint {
             ],
             tracks: vec![],
             cockpit: CockpitLayout::default(),
+            tuning: PhysicsTuning::default(),
         }
     }
 
-    /// 2. Top-heavy 2.5m Cab-Over Stilt-Walker Tower (huge clearance, hilarious rollover hazard!).
     pub fn preset_stilt_tower() -> Self {
         Self {
             schema_version: SCHEMA_VERSION,
             name: "Stilt-Walker Tower".into(),
             symmetry_x: true,
             nodes: vec![
-                FrameNode { id: 1, pos: [0.0, 2.50, -0.25] },   // Sky-high Biostasis Cab!
-                FrameNode { id: 2, pos: [0.0, 1.50, 0.0] },     // Mid towermotor
-                FrameNode { id: 3, pos: [0.0, 2.75, 0.75] },    // High rear 200kg ballast!
-                FrameNode { id: 4, pos: [-0.50, 0.75, -1.00] }, // Narrow FL stilt foot
-                FrameNode { id: 5, pos: [0.50, 0.75, -1.00] },  // Narrow FR stilt foot
-                FrameNode { id: 6, pos: [-0.50, 0.75, 1.00] },  // Narrow RL stilt foot
-                FrameNode { id: 7, pos: [0.50, 0.75, 1.00] },   // Narrow RR stilt foot
+                FrameNode { id: 1, pos: [0.0, 2.50, -0.25] },
+                FrameNode { id: 2, pos: [0.0, 1.50, 0.0] },
+                FrameNode { id: 3, pos: [0.0, 2.75, 0.75] },
+                FrameNode { id: 4, pos: [-0.50, 0.75, -1.00] },
+                FrameNode { id: 5, pos: [0.50, 0.75, -1.00] },
+                FrameNode { id: 6, pos: [-0.50, 0.75, 1.00] },
+                FrameNode { id: 7, pos: [0.50, 0.75, 1.00] },
             ],
             struts: vec![
                 FrameStrut { id: 10, a: 1, b: 2 },
@@ -819,10 +994,10 @@ impl Blueprint {
                 PartMount { id: 22, node_id: 3, kind: MountKind::Weight },
             ],
             wheels: vec![
-                WheelMount { id: 30, node_id: 4, size: WheelSize::Small },
-                WheelMount { id: 31, node_id: 5, size: WheelSize::Small },
-                WheelMount { id: 32, node_id: 6, size: WheelSize::Small },
-                WheelMount { id: 33, node_id: 7, size: WheelSize::Small },
+                WheelMount { id: 30, node_id: 4, size: WheelSize::Small, tire: TireKind::Solid, suspension: SuspensionKind::Coilover },
+                WheelMount { id: 31, node_id: 5, size: WheelSize::Small, tire: TireKind::Solid, suspension: SuspensionKind::Coilover },
+                WheelMount { id: 32, node_id: 6, size: WheelSize::Small, tire: TireKind::Solid, suspension: SuspensionKind::Coilover },
+                WheelMount { id: 33, node_id: 7, size: WheelSize::Small, tire: TireKind::Solid, suspension: SuspensionKind::Coilover },
             ],
             chains: vec![
                 DriveChain { motor_id: 21, wheel_id: 30, reversed: false },
@@ -836,25 +1011,25 @@ impl Blueprint {
             ],
             tracks: vec![],
             cockpit: CockpitLayout::default(),
+            tuning: PhysicsTuning::default(),
         }
     }
 
-    /// 3. Punk-Scrap Half-Track Hauler (front steered wheels + rear wrapped track bogies + 200kg load).
     pub fn preset_half_track() -> Self {
         Self {
             schema_version: SCHEMA_VERSION,
             name: "Half-Track Hauler".into(),
             symmetry_x: true,
             nodes: vec![
-                FrameNode { id: 1, pos: [0.0, 1.00, -0.25] },   // Cab
-                FrameNode { id: 2, pos: [0.0, 0.75, -1.50] },   // Nose motor
-                FrameNode { id: 3, pos: [0.0, 1.00, 1.50] },    // Rear cargo bed weight
-                FrameNode { id: 4, pos: [-1.00, 0.75, -1.75] }, // FL steer wheel
-                FrameNode { id: 5, pos: [1.00, 0.75, -1.75] },  // FR steer wheel
-                FrameNode { id: 6, pos: [-1.00, 0.75, 0.50] },  // Mid-L track roller
-                FrameNode { id: 7, pos: [1.00, 0.75, 0.50] },   // Mid-R track roller
-                FrameNode { id: 8, pos: [-1.00, 0.75, 2.00] },  // Rear-L track sprocket
-                FrameNode { id: 9, pos: [1.00, 0.75, 2.00] },   // Rear-R track sprocket
+                FrameNode { id: 1, pos: [0.0, 1.00, -0.25] },
+                FrameNode { id: 2, pos: [0.0, 0.75, -1.50] },
+                FrameNode { id: 3, pos: [0.0, 1.00, 1.50] },
+                FrameNode { id: 4, pos: [-1.00, 0.75, -1.75] },
+                FrameNode { id: 5, pos: [1.00, 0.75, -1.75] },
+                FrameNode { id: 6, pos: [-1.00, 0.75, 0.50] },
+                FrameNode { id: 7, pos: [1.00, 0.75, 0.50] },
+                FrameNode { id: 8, pos: [-1.00, 0.75, 2.00] },
+                FrameNode { id: 9, pos: [1.00, 0.75, 2.00] },
             ],
             struts: vec![
                 FrameStrut { id: 10, a: 2, b: 1 },
@@ -867,23 +1042,24 @@ impl Blueprint {
                 FrameStrut { id: 17, a: 3, b: 9 },
                 FrameStrut { id: 18, a: 6, b: 8 },
                 FrameStrut { id: 19, a: 7, b: 9 },
+                FrameStrut { id: 20, a: 4, b: 5 }, // Solid front axle cross-member
             ],
             mounts: vec![
-                PartMount { id: 20, node_id: 1, kind: MountKind::Cab },
-                PartMount { id: 21, node_id: 2, kind: MountKind::Motor },
-                PartMount { id: 22, node_id: 3, kind: MountKind::Weight },
+                PartMount { id: 21, node_id: 1, kind: MountKind::Cab },
+                PartMount { id: 22, node_id: 2, kind: MountKind::Motor },
+                PartMount { id: 23, node_id: 3, kind: MountKind::Weight },
             ],
             wheels: vec![
-                WheelMount { id: 30, node_id: 4, size: WheelSize::Standard },
-                WheelMount { id: 31, node_id: 5, size: WheelSize::Standard },
-                WheelMount { id: 32, node_id: 6, size: WheelSize::Standard },
-                WheelMount { id: 33, node_id: 7, size: WheelSize::Standard },
-                WheelMount { id: 34, node_id: 8, size: WheelSize::Standard },
-                WheelMount { id: 35, node_id: 9, size: WheelSize::Standard },
+                WheelMount { id: 30, node_id: 4, size: WheelSize::Standard, tire: TireKind::Pneumatic, suspension: SuspensionKind::LiveAxle },
+                WheelMount { id: 31, node_id: 5, size: WheelSize::Standard, tire: TireKind::Pneumatic, suspension: SuspensionKind::LiveAxle },
+                WheelMount { id: 32, node_id: 6, size: WheelSize::Standard, tire: TireKind::Solid, suspension: SuspensionKind::Coilover },
+                WheelMount { id: 33, node_id: 7, size: WheelSize::Standard, tire: TireKind::Solid, suspension: SuspensionKind::Coilover },
+                WheelMount { id: 34, node_id: 8, size: WheelSize::Standard, tire: TireKind::Solid, suspension: SuspensionKind::Coilover },
+                WheelMount { id: 35, node_id: 9, size: WheelSize::Standard, tire: TireKind::Solid, suspension: SuspensionKind::Coilover },
             ],
             chains: vec![
-                DriveChain { motor_id: 21, wheel_id: 34, reversed: false },
-                DriveChain { motor_id: 21, wheel_id: 35, reversed: false },
+                DriveChain { motor_id: 22, wheel_id: 34, reversed: false },
+                DriveChain { motor_id: 22, wheel_id: 35, reversed: false },
             ],
             steer_rods: vec![
                 SteerRod { wheel_id: 30, inverted: false },
@@ -894,25 +1070,28 @@ impl Blueprint {
                 TrackLoop { id: 41, wheel_ids: vec![33, 35] },
             ],
             cockpit: CockpitLayout::default(),
+            tuning: PhysicsTuning {
+                diff: DiffKind::Locked,
+                ..PhysicsTuning::default()
+            },
         }
     }
 
-    /// 4. Wide Twin-Motor Doom Dozer Tank (3 rollers + raised drive sprocket per side!).
     pub fn preset_doom_dozer() -> Self {
         Self {
             schema_version: SCHEMA_VERSION,
             name: "Doom Dozer Tank".into(),
             symmetry_x: true,
             nodes: vec![
-                FrameNode { id: 1, pos: [0.0, 0.75, -0.50] },    // Slammed forward Cab!
-                FrameNode { id: 2, pos: [-0.50, 1.00, 1.00] },   // Left Motor
-                FrameNode { id: 3, pos: [0.50, 1.00, 1.00] },    // Right Motor
-                FrameNode { id: 4, pos: [-1.25, 0.75, -1.50] },  // FL road wheel
-                FrameNode { id: 5, pos: [1.25, 0.75, -1.50] },   // FR road wheel
-                FrameNode { id: 6, pos: [-1.25, 0.75, 0.0] },    // ML road wheel
-                FrameNode { id: 7, pos: [1.25, 0.75, 0.0] },     // MR road wheel
-                FrameNode { id: 8, pos: [-1.25, 1.00, 1.50] },   // RL raised drive sprocket!
-                FrameNode { id: 9, pos: [1.25, 1.00, 1.50] },    // RR raised drive sprocket!
+                FrameNode { id: 1, pos: [0.0, 0.75, -0.50] },
+                FrameNode { id: 2, pos: [-0.50, 1.00, 1.00] },
+                FrameNode { id: 3, pos: [0.50, 1.00, 1.00] },
+                FrameNode { id: 4, pos: [-1.25, 0.75, -1.50] },
+                FrameNode { id: 5, pos: [1.25, 0.75, -1.50] },
+                FrameNode { id: 6, pos: [-1.25, 0.75, 0.0] },
+                FrameNode { id: 7, pos: [1.25, 0.75, 0.0] },
+                FrameNode { id: 8, pos: [-1.25, 1.00, 1.50] },
+                FrameNode { id: 9, pos: [1.25, 1.00, 1.50] },
             ],
             struts: vec![
                 FrameStrut { id: 10, a: 1, b: 2 },
@@ -926,23 +1105,24 @@ impl Blueprint {
                 FrameStrut { id: 18, a: 7, b: 9 },
                 FrameStrut { id: 19, a: 2, b: 8 },
                 FrameStrut { id: 20, a: 3, b: 9 },
+                FrameStrut { id: 21, a: 4, b: 5 },
             ],
             mounts: vec![
-                PartMount { id: 21, node_id: 1, kind: MountKind::Cab },
-                PartMount { id: 22, node_id: 2, kind: MountKind::Motor },
-                PartMount { id: 23, node_id: 3, kind: MountKind::Motor },
+                PartMount { id: 22, node_id: 1, kind: MountKind::Cab },
+                PartMount { id: 23, node_id: 2, kind: MountKind::Motor },
+                PartMount { id: 24, node_id: 3, kind: MountKind::Motor },
             ],
             wheels: vec![
-                WheelMount { id: 30, node_id: 4, size: WheelSize::Standard },
-                WheelMount { id: 31, node_id: 5, size: WheelSize::Standard },
-                WheelMount { id: 32, node_id: 6, size: WheelSize::Standard },
-                WheelMount { id: 33, node_id: 7, size: WheelSize::Standard },
-                WheelMount { id: 34, node_id: 8, size: WheelSize::Standard },
-                WheelMount { id: 35, node_id: 9, size: WheelSize::Standard },
+                WheelMount { id: 30, node_id: 4, size: WheelSize::Standard, tire: TireKind::Solid, suspension: SuspensionKind::Coilover },
+                WheelMount { id: 31, node_id: 5, size: WheelSize::Standard, tire: TireKind::Solid, suspension: SuspensionKind::Coilover },
+                WheelMount { id: 32, node_id: 6, size: WheelSize::Standard, tire: TireKind::Solid, suspension: SuspensionKind::Coilover },
+                WheelMount { id: 33, node_id: 7, size: WheelSize::Standard, tire: TireKind::Solid, suspension: SuspensionKind::Coilover },
+                WheelMount { id: 34, node_id: 8, size: WheelSize::Standard, tire: TireKind::Solid, suspension: SuspensionKind::Coilover },
+                WheelMount { id: 35, node_id: 9, size: WheelSize::Standard, tire: TireKind::Solid, suspension: SuspensionKind::Coilover },
             ],
             chains: vec![
-                DriveChain { motor_id: 22, wheel_id: 34, reversed: false },
-                DriveChain { motor_id: 23, wheel_id: 35, reversed: false },
+                DriveChain { motor_id: 23, wheel_id: 34, reversed: false },
+                DriveChain { motor_id: 24, wheel_id: 35, reversed: false },
             ],
             steer_rods: vec![],
             tracks: vec![
@@ -950,22 +1130,25 @@ impl Blueprint {
                 TrackLoop { id: 41, wheel_ids: vec![31, 33, 35] },
             ],
             cockpit: CockpitLayout::default(),
+            tuning: PhysicsTuning {
+                diff: DiffKind::Locked,
+                ..PhysicsTuning::default()
+            },
         }
     }
 
-    /// 5. Asymmetric Sidecar Dragster (Cab hung way out on the left outrigger + monster rear tires!).
     pub fn preset_sidecar_weirdo() -> Self {
         Self {
             schema_version: SCHEMA_VERSION,
             name: "Sidecar Dragster".into(),
             symmetry_x: false,
             nodes: vec![
-                FrameNode { id: 1, pos: [-1.25, 0.75, 0.25] },   // Asymmetric Sidecar Cab on far left!
-                FrameNode { id: 2, pos: [0.25, 1.00, -0.50] },   // Offset giant Motor
-                FrameNode { id: 3, pos: [1.00, 0.75, 0.25] },    // Right counterweight node
-                FrameNode { id: 4, pos: [0.0, 0.50, -2.25] },    // Long nose trike wheel
-                FrameNode { id: 5, pos: [-1.25, 1.00, 1.75] },   // RL monster wheel
-                FrameNode { id: 6, pos: [1.25, 1.00, 1.75] },    // RR monster wheel
+                FrameNode { id: 1, pos: [-1.25, 0.75, 0.25] },
+                FrameNode { id: 2, pos: [0.25, 1.00, -0.50] },
+                FrameNode { id: 3, pos: [1.00, 0.75, 0.25] },
+                FrameNode { id: 4, pos: [0.0, 0.50, -2.25] },
+                FrameNode { id: 5, pos: [-1.25, 1.00, 1.75] },
+                FrameNode { id: 6, pos: [1.25, 1.00, 1.75] },
             ],
             struts: vec![
                 FrameStrut { id: 10, a: 1, b: 2 },
@@ -982,9 +1165,9 @@ impl Blueprint {
                 PartMount { id: 22, node_id: 3, kind: MountKind::Weight },
             ],
             wheels: vec![
-                WheelMount { id: 30, node_id: 4, size: WheelSize::Small },
-                WheelMount { id: 31, node_id: 5, size: WheelSize::Monster },
-                WheelMount { id: 32, node_id: 6, size: WheelSize::Monster },
+                WheelMount { id: 30, node_id: 4, size: WheelSize::Small, tire: TireKind::Pneumatic, suspension: SuspensionKind::Coilover },
+                WheelMount { id: 31, node_id: 5, size: WheelSize::Monster, tire: TireKind::Pneumatic, suspension: SuspensionKind::TrailingArm },
+                WheelMount { id: 32, node_id: 6, size: WheelSize::Monster, tire: TireKind::Pneumatic, suspension: SuspensionKind::TrailingArm },
             ],
             chains: vec![
                 DriveChain { motor_id: 21, wheel_id: 31, reversed: false },
@@ -993,6 +1176,69 @@ impl Blueprint {
             steer_rods: vec![SteerRod { wheel_id: 30, inverted: false }],
             tracks: vec![],
             cockpit: CockpitLayout::default(),
+            tuning: PhysicsTuning::default(),
+        }
+    }
+
+    /// 6. NEW! "Cantilever Noodle" — unbraced 3.25m single-beam diving board holding 200kg slab at the tip!
+    /// Visibly sags, glows red-hot at the root weld, permanently bends on curbs, and snaps unless triangulated!
+    pub fn preset_cantilever_noodle() -> Self {
+        Self {
+            schema_version: SCHEMA_VERSION,
+            name: "Cantilever Noodle".into(),
+            symmetry_x: true,
+            nodes: vec![
+                FrameNode { id: 1, pos: [0.0, 1.00, 0.0] },     // Central Cab node
+                FrameNode { id: 2, pos: [0.0, 1.00, 1.75] },    // Rear Motor node
+                FrameNode { id: 3, pos: [0.0, 1.25, -1.25] },   // Unbraced mid-cantilever boom!
+                FrameNode { id: 4, pos: [0.0, 1.25, -2.75] },   // Unbraced far nose diving-board tip with 200kg slab!
+                FrameNode { id: 5, pos: [-0.75, 0.75, -0.75] }, // FL wheel (ahead of CoM so all 4 tires plant!)
+                FrameNode { id: 6, pos: [0.75, 0.75, -0.75] },  // FR wheel
+                FrameNode { id: 7, pos: [-0.75, 0.75, 1.75] },  // RL wheel
+                FrameNode { id: 8, pos: [0.75, 0.75, 1.75] },   // RR wheel
+                FrameNode { id: 9, pos: [0.0, 2.00, 0.0] },     // Top kingpost mast (pull a diagonal tube to node 4!)
+            ],
+            struts: vec![
+                FrameStrut { id: 10, a: 1, b: 2 },
+                // Single unbraced horizontal noodle sticking 3.25m out the front!
+                FrameStrut { id: 11, a: 1, b: 3 },
+                FrameStrut { id: 12, a: 3, b: 4 },
+                FrameStrut { id: 13, a: 1, b: 5 },
+                FrameStrut { id: 14, a: 1, b: 6 },
+                FrameStrut { id: 15, a: 2, b: 7 },
+                FrameStrut { id: 16, a: 2, b: 8 },
+                FrameStrut { id: 17, a: 5, b: 7 },
+                FrameStrut { id: 18, a: 6, b: 8 },
+                FrameStrut { id: 19, a: 1, b: 9 },
+                // Triangulate rear buggy cage to kingpost so ONLY the 3.25m front noodle is unbraced!
+                FrameStrut { id: 40, a: 9, b: 2 },
+                FrameStrut { id: 41, a: 9, b: 5 },
+                FrameStrut { id: 42, a: 9, b: 6 },
+                FrameStrut { id: 43, a: 9, b: 7 },
+                FrameStrut { id: 44, a: 9, b: 8 },
+            ],
+            mounts: vec![
+                PartMount { id: 20, node_id: 1, kind: MountKind::Cab },
+                PartMount { id: 21, node_id: 2, kind: MountKind::Motor },
+                PartMount { id: 22, node_id: 4, kind: MountKind::Weight },
+            ],
+            wheels: vec![
+                WheelMount { id: 30, node_id: 5, size: WheelSize::Standard, tire: TireKind::Solid, suspension: SuspensionKind::LiveAxle },
+                WheelMount { id: 31, node_id: 6, size: WheelSize::Standard, tire: TireKind::Solid, suspension: SuspensionKind::LiveAxle },
+                WheelMount { id: 32, node_id: 7, size: WheelSize::Standard, tire: TireKind::Pneumatic, suspension: SuspensionKind::TrailingArm },
+                WheelMount { id: 33, node_id: 8, size: WheelSize::Standard, tire: TireKind::Pneumatic, suspension: SuspensionKind::TrailingArm },
+            ],
+            chains: vec![
+                DriveChain { motor_id: 21, wheel_id: 32, reversed: false },
+                DriveChain { motor_id: 21, wheel_id: 33, reversed: false },
+            ],
+            steer_rods: vec![
+                SteerRod { wheel_id: 30, inverted: false },
+                SteerRod { wheel_id: 31, inverted: false },
+            ],
+            tracks: vec![],
+            cockpit: CockpitLayout::default(),
+            tuning: PhysicsTuning::default(),
         }
     }
 }

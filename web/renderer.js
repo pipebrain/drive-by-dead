@@ -1,4 +1,5 @@
-// Zero-texture flat-shaded low-poly WebGL2 + WebXR renderer with procedural Ben-Day comic accents.
+// Zero-texture flat-shaded low-poly WebGL2 + WebXR renderer with 3D cambered tires,
+// suspension linkages (Coilover / Trailing-Arm / Solid Live-Axle + ARB), and live 3D Beam Stress Heat-Glow.
 
 const VS_SRC = `#version 300 es
 precision highp float;
@@ -25,7 +26,6 @@ uniform vec3 uCamPos;
 out vec4 outColor;
 
 void main() {
-  // Exact flat-shaded polygon facet normal via screen-space derivatives (no smooth normal mush!)
   vec3 dx = dFdx(vWorldPos);
   vec3 dy = dFdy(vWorldPos);
   vec3 n = normalize(cross(dx, dy));
@@ -34,11 +34,8 @@ void main() {
   vec3 sunDir = normalize(vec3(0.48, 0.80, 0.36));
   float ndl = max(dot(n, sunDir), 0.0);
   float hemi = 0.5 + 0.5 * n.y;
-
-  // Crisp 3-band comic cel/flat lighting
   float shade = 0.34 + 0.22 * hemi + 0.52 * ndl;
 
-  // Procedural Ben-Day comic halftone dots in deep shadows (zero authored textures!)
   if (ndl < 0.18) {
     vec2 cell = mod(gl_FragCoord.xy, 6.0) - vec2(3.0);
     if (length(cell) < 1.35) {
@@ -47,21 +44,12 @@ void main() {
   }
 
   vec3 lit = vColor * shade;
-
-  // Distance wasteland haze so horizon reads cleanly from inside the cab
   float dist = length(vWorldPos - uCamPos);
   float fog = clamp((dist - 52.0) / 85.0, 0.0, 0.72);
   vec3 skyCol = vec3(0.11, 0.13, 0.18);
   outColor = vec4(mix(lit, skyCol, fog), 1.0);
 }
 `;
-
-// --- Minimal fast 4x4 matrix & quaternion math ---
-export function mat4Identity() {
-  const m = new Float32Array(16);
-  m[0] = 1; m[5] = 1; m[10] = 1; m[15] = 1;
-  return m;
-}
 
 export function mat4Perspective(fovRad, aspect, near, far) {
   const f = 1.0 / Math.tan(fovRad * 0.5);
@@ -127,22 +115,6 @@ export function quatRotate(q, v) {
   ];
 }
 
-export function quatAxisAngle(axis, rad) {
-  const half = rad * 0.5;
-  const s = Math.sin(half);
-  return [axis[0] * s, axis[1] * s, axis[2] * s, Math.cos(half)];
-}
-
-export function quatMul(a, b) {
-  return [
-    a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
-    a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
-    a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
-    a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
-  ];
-}
-
-// Transform chassis-local point to world space using snapshot `{ pos, rot, com_local }`
 export function chassisToWorld(snap, localPt) {
   const rel = [
     localPt[0] - snap.com_local[0],
@@ -153,7 +125,20 @@ export function chassisToWorld(snap, localPt) {
   return [snap.pos[0] + r[0], snap.pos[1] + r[1], snap.pos[2] + r[2]];
 }
 
-// Growable procedural triangle buffer (`[x, y, z, r, g, b]` per vertex)
+function stressToColor(ratio) {
+  const r = Math.max(0, ratio);
+  if (r < 0.35) {
+    const t = r / 0.35;
+    return [0.54 + 0.38 * t, 0.57 + 0.22 * t, 0.63 - 0.45 * t]; // steel -> warm gold
+  }
+  if (r < 0.72) {
+    const t = (r - 0.35) / 0.37;
+    return [0.92 + 0.06 * t, 0.79 - 0.38 * t, 0.18 - 0.10 * t]; // gold -> furnace orange
+  }
+  const t = Math.min(1.0, (r - 0.72) / 0.28);
+  return [0.98, 0.41 - 0.28 * t, 0.08 + 0.10 * t]; // orange -> red-hot weld!
+}
+
 class MeshBuilder {
   constructor(initialFloats = 16384) {
     this.data = new Float32Array(initialFloats);
@@ -188,7 +173,6 @@ class MeshBuilder {
     this.tri(a, c, d, col);
   }
 
-  // Oriented box specified by center, 3 half-axis vectors (hx, hy, hz), and color
   orientedBox(center, ax, ay, az, col) {
     const p = (sx, sy, sz) => [
       center[0] + ax[0] * sx + ay[0] * sy + az[0] * sz,
@@ -197,15 +181,14 @@ class MeshBuilder {
     ];
     const p000 = p(-1, -1, -1), p100 = p(1, -1, -1), p110 = p(1, 1, -1), p010 = p(-1, 1, -1);
     const p001 = p(-1, -1, 1),  p101 = p(1, -1, 1),  p111 = p(1, 1, 1),  p011 = p(-1, 1, 1);
-    this.quad(p001, p101, p111, p011, col); // +Z
-    this.quad(p100, p000, p010, p110, col); // -Z
-    this.quad(p011, p111, p110, p010, col); // +Y
-    this.quad(p000, p100, p101, p001, col); // -Y
-    this.quad(p101, p100, p110, p111, col); // +X
-    this.quad(p000, p001, p011, p010, col); // -X
+    this.quad(p001, p101, p111, p011, col);
+    this.quad(p100, p000, p010, p110, col);
+    this.quad(p011, p111, p110, p010, col);
+    this.quad(p000, p100, p101, p001, col);
+    this.quad(p101, p100, p110, p111, col);
+    this.quad(p000, p001, p011, p010, col);
   }
 
-  // Structural 4-sided tube between world points A and B
   strut(a, b, radius, col) {
     const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
     const len = Math.hypot(dx, dy, dz);
@@ -218,11 +201,11 @@ class MeshBuilder {
       ref[0] * uz[1] - ref[1] * uz[0],
     ];
     const uxl = Math.hypot(ux[0], ux[1], ux[2]) || 1;
-    ux = [ux[0] / uxl * radius, ux[1] / uxl * radius, ux[2] / uxl * radius];
+    ux = [(ux[0] / uxl) * radius, (ux[1] / uxl) * radius, (ux[2] / uxl) * radius];
     const uy = [
-      (uz[1] * ux[2] - uz[2] * ux[1]) / radius * radius,
-      (uz[2] * ux[0] - uz[0] * ux[2]) / radius * radius,
-      (uz[0] * ux[1] - uz[1] * ux[0]) / radius * radius,
+      uz[1] * ux[2] - uz[2] * ux[1],
+      uz[2] * ux[0] - uz[0] * ux[2],
+      uz[0] * ux[1] - uz[1] * ux[0],
     ];
     const mid = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5, (a[2] + b[2]) * 0.5];
     const hz = [dx * 0.5, dy * 0.5, dz * 0.5];
@@ -231,13 +214,13 @@ class MeshBuilder {
 }
 
 const SURFACE_COLORS = [
-  [0.23, 0.25, 0.29], // 0 ServiceBay concrete
-  [0.18, 0.19, 0.22], // 1 DryTarmac asphalt
-  [0.09, 0.58, 0.72], // 2 OilSlick cyan skidpad
-  [0.72, 0.34, 0.12], // 3 TiltBank rust-orange ramp
-  [0.44, 0.43, 0.40], // 4 CurbSteps concrete washboard
-  [0.68, 0.18, 0.36], // 5 JumpRamp stunt magenta
-  [0.34, 0.27, 0.19], // 6 DirtApron wasteland ochre
+  [0.23, 0.25, 0.29],
+  [0.18, 0.19, 0.22],
+  [0.09, 0.58, 0.72],
+  [0.72, 0.34, 0.12],
+  [0.44, 0.43, 0.40],
+  [0.68, 0.18, 0.36],
+  [0.34, 0.27, 0.19],
 ];
 
 export class Renderer {
@@ -257,7 +240,7 @@ export class Renderer {
 
     this.dynVao = gl.createVertexArray();
     this.dynVbo = gl.createBuffer();
-    this.dynBuilder = new MeshBuilder(65536);
+    this.dynBuilder = new MeshBuilder(98304);
 
     this.setupVao(this.staticVao, this.staticVbo);
     this.setupVao(this.dynVao, this.dynVbo);
@@ -317,12 +300,10 @@ export class Renderer {
         const v01 = vtx(ix, iz + 1);
         const base = SURFACE_COLORS[v00.code] || SURFACE_COLORS[6];
         const checker = ((ix + iz) & 1) ? 1.04 : 0.96;
-        const col = [base[0] * checker, base[1] * checker, base[2] * checker];
-        mb.quad(v00.p, v01.p, v11.p, v10.p, col);
+        mb.quad(v00.p, v01.p, v11.p, v10.p, [base[0] * checker, base[1] * checker, base[2] * checker]);
       }
     }
 
-    // Service Bay gantry steel pillars & header arch around (0, 0, 0)
     const rust = [0.58, 0.27, 0.14];
     const hazard = [0.92, 0.72, 0.10];
     for (const sx of [-5.6, 5.6]) {
@@ -334,7 +315,6 @@ export class Renderer {
     mb.strut([-5.6, 4.3, -5.2], [5.6, 4.3, -5.2], 0.22, hazard);
     mb.strut([-5.6, 4.3, 5.2], [5.6, 4.3, 5.2], 0.22, rust);
 
-    // Distance bollards every 10m down the center divider between Dry Tarmac & Cyan Oil Pad!
     for (let d = 10; d <= 70; d += 10) {
       const z = -6 - d;
       const col = (d % 20 === 0) ? hazard : [0.85, 0.88, 0.92];
@@ -347,7 +327,6 @@ export class Renderer {
     this.staticCount = mb.len / 6;
   }
 
-  // Build dynamic vehicle + workbench grid + in-cab biostasis interior modules
   updateDynamicScene(snap, uiState) {
     const mb = this.dynBuilder;
     mb.reset();
@@ -355,25 +334,21 @@ export class Renderer {
     const inBuild = uiState.mode === 'build';
     const insideCab = uiState.insideCab;
 
-    // 0.25m Service Bay magnetic snap floor lines in Build mode
     if (inBuild) {
       const lineCol = [0.28, 0.33, 0.42];
       for (let g = -3.0; g <= 3.001; g += 0.5) {
         mb.strut([g, 0.015, -3.5], [g, 0.015, 3.5], 0.009, lineCol);
         mb.strut([-3.5, 0.015, g], [3.5, 0.015, g], 0.009, lineCol);
       }
-      // Centerline bilateral symmetry axis highlight
       if (snap.blueprint.symmetry_x) {
         mb.strut([0, 0.022, -3.8], [0, 0.022, 3.8], 0.016, [0.95, 0.78, 0.15]);
       }
     }
 
-    // 1. Full-scale vehicle in world space
     const fullXform = (localPt) => chassisToWorld(snap, localPt);
     const fullRotVec = (localVec) => quatRotate(snap.rot, localVec);
     this.emitVehicle(mb, snap, fullXform, fullRotVec, 1.0, insideCab, inBuild, uiState);
 
-    // 2. If inside Sealed Biostasis Cab, emit the 5 customizable interior cockpit modules!
     if (insideCab) {
       this.emitCockpitInterior(mb, snap, fullXform, fullRotVec, uiState);
     }
@@ -386,44 +361,60 @@ export class Renderer {
 
   emitVehicle(mb, snap, xformPt, rotVec, scale, hideExteriorCab, showHandles, uiState) {
     const bp = snap.blueprint;
+    // Use LIVE 3D deformed node coordinates (rest + plastic bend + elastic bounce!)
     const nodeMap = new Map();
-    for (const n of bp.nodes) {
-      nodeMap.set(n.id, n.pos);
-    }
-
-    // Frame Struts
-    const steel = [0.54, 0.57, 0.63];
-    for (const s of bp.struts) {
-      const pa = nodeMap.get(s.a), pb = nodeMap.get(s.b);
-      if (pa && pb) {
-        mb.strut(xformPt(pa), xformPt(pb), 0.052 * scale, steel);
+    const connectedMap = new Map();
+    if (snap.deformed_nodes && snap.deformed_nodes.length > 0) {
+      for (const [id, pos, conn] of snap.deformed_nodes) {
+        nodeMap.set(id, pos);
+        connectedMap.set(id, conn);
+      }
+    } else {
+      for (const n of bp.nodes) {
+        nodeMap.set(n.id, n.pos);
+        connectedMap.set(n.id, true);
       }
     }
 
-    // Live pull-tube rubber-band preview during extrude drag
+    const strutTelemMap = new Map();
+    if (snap.struts) {
+      for (const st of snap.struts) strutTelemMap.set(st.strut_id, st);
+    }
+
+    // 1. Frame Struts with Live Fiber-Stress Heat-Glow & Broken Weld Stubs!
+    for (const s of bp.struts) {
+      const pa = nodeMap.get(s.a), pb = nodeMap.get(s.b);
+      if (!pa || !pb) continue;
+      const st = strutTelemMap.get(s.id);
+      if (st && st.broken) {
+        // Render snapped weld: two short jagged stubs with glowing red fractured tips!
+        const stubA = [pa[0] + (pb[0] - pa[0]) * 0.28, pa[1] + (pb[1] - pa[1]) * 0.28 - 0.04, pa[2] + (pb[2] - pa[2]) * 0.28];
+        const stubB = [pb[0] + (pa[0] - pb[0]) * 0.28, pb[1] + (pa[1] - pb[1]) * 0.28 - 0.04, pb[2] + (pa[2] - pb[2]) * 0.28];
+        mb.strut(xformPt(pa), xformPt(stubA), 0.050 * scale, [0.88, 0.18, 0.16]);
+        mb.strut(xformPt(pb), xformPt(stubB), 0.050 * scale, [0.88, 0.18, 0.16]);
+      } else {
+        const col = st ? stressToColor(st.stress_ratio) : [0.54, 0.57, 0.63];
+        mb.strut(xformPt(pa), xformPt(pb), 0.052 * scale, col);
+      }
+    }
+
     if (showHandles && uiState.previewExtrude) {
       const { fromPos, toPos } = uiState.previewExtrude;
       mb.strut(xformPt(fromPos), xformPt(toPos), 0.045 * scale, [0.98, 0.80, 0.15]);
     }
 
-    // Draggable Frame Nodes (glowing gold cubes in build mode)
     if (showHandles) {
       for (const n of bp.nodes) {
+        const pos = nodeMap.get(n.id) || n.pos;
+        const conn = connectedMap.get(n.id) !== false;
         const isSel = uiState.selectedNodeId === n.id || uiState.hoverNodeId === n.id;
-        const col = isSel ? [0.15, 0.92, 0.98] : [0.95, 0.76, 0.12];
+        const col = !conn ? [0.85, 0.20, 0.20] : (isSel ? [0.15, 0.92, 0.98] : [0.95, 0.76, 0.12]);
         const r = (isSel ? 0.095 : 0.072) * scale;
-        const c = xformPt(n.pos);
-        mb.orientedBox(
-          c,
-          rotVec([r, 0, 0]),
-          rotVec([0, r, 0]),
-          rotVec([0, 0, r]),
-          col
-        );
+        mb.orientedBox(xformPt(pos), rotVec([r, 0, 0]), rotVec([0, r, 0]), rotVec([0, 0, r]), col);
       }
     }
 
-    // Mounted Organs: Movable Sealed Biostasis Cab, Motors, 200kg Scrap Slabs
+    // 2. Mounted Organs (Cab, Motors, 200kg Slabs) riding on deformed frame nodes!
     const motorPosMap = new Map();
     for (const m of bp.mounts) {
       const np = nodeMap.get(m.node_id);
@@ -433,140 +424,125 @@ export class Renderer {
         if (hideExteriorCab) {
           this.emitSealedCabFrame(mb, cabCenter, xformPt, rotVec, scale, uiState.steerVisual || 0);
         } else {
-          // Exterior low-poly armored Biostasis Pod with yellow visor glass
           const wc = xformPt(cabCenter);
-          mb.orientedBox(
-            wc,
-            rotVec([0.62 * scale, 0, 0]),
-            rotVec([0, 0.56 * scale, 0]),
-            rotVec([0, 0, 0.66 * scale]),
-            [0.16, 0.42, 0.78]
-          );
+          mb.orientedBox(wc, rotVec([0.62 * scale, 0, 0]), rotVec([0, 0.56 * scale, 0]), rotVec([0, 0, 0.66 * scale]), [0.16, 0.42, 0.78]);
           const visor = xformPt([cabCenter[0], cabCenter[1] + 0.16, cabCenter[2] - 0.52]);
-          mb.orientedBox(
-            visor,
-            rotVec([0.48 * scale, 0, 0]),
-            rotVec([0, 0.20 * scale, 0]),
-            rotVec([0, 0, 0.17 * scale]),
-            [0.98, 0.82, 0.18]
-          );
-          // Rear biostasis life-support tank on back of pod
+          mb.orientedBox(visor, rotVec([0.48 * scale, 0, 0]), rotVec([0, 0.20 * scale, 0]), rotVec([0, 0, 0.17 * scale]), [0.98, 0.82, 0.18]);
           const tank = xformPt([cabCenter[0], cabCenter[1] + 0.05, cabCenter[2] + 0.68]);
-          mb.orientedBox(
-            tank,
-            rotVec([0.28 * scale, 0, 0]),
-            rotVec([0, 0.42 * scale, 0]),
-            rotVec([0, 0, 0.14 * scale]),
-            [0.12, 0.82, 0.86]
-          );
+          mb.orientedBox(tank, rotVec([0.28 * scale, 0, 0]), rotVec([0, 0.42 * scale, 0]), rotVec([0, 0, 0.14 * scale]), [0.12, 0.82, 0.86]);
         }
       } else if (m.kind === 'motor') {
         const lp = [np[0], np[1] + 0.24, np[2]];
         motorPosMap.set(m.id, lp);
         const isPending = uiState.pendingMotorId === m.id;
         const col = isPending ? [0.35, 1.0, 0.65] : [0.16, 0.72, 0.34];
-        mb.orientedBox(
-          xformPt(lp),
-          rotVec([0.32 * scale, 0, 0]),
-          rotVec([0, 0.27 * scale, 0]),
-          rotVec([0, 0, 0.37 * scale]),
-          col
-        );
-        // V-twin exhaust stacks
-        mb.strut(
-          xformPt([lp[0] - 0.18, lp[1] + 0.15, lp[2]]),
-          xformPt([lp[0] - 0.28, lp[1] + 0.52, lp[2] + 0.10]),
-          0.045 * scale,
-          [0.85, 0.48, 0.16]
-        );
-        mb.strut(
-          xformPt([lp[0] + 0.18, lp[1] + 0.15, lp[2]]),
-          xformPt([lp[0] + 0.28, lp[1] + 0.52, lp[2] + 0.10]),
-          0.045 * scale,
-          [0.85, 0.48, 0.16]
-        );
+        mb.orientedBox(xformPt(lp), rotVec([0.32 * scale, 0, 0]), rotVec([0, 0.27 * scale, 0]), rotVec([0, 0, 0.37 * scale]), col);
+        mb.strut(xformPt([lp[0] - 0.18, lp[1] + 0.15, lp[2]]), xformPt([lp[0] - 0.28, lp[1] + 0.52, lp[2] + 0.10]), 0.045 * scale, [0.85, 0.48, 0.16]);
+        mb.strut(xformPt([lp[0] + 0.18, lp[1] + 0.15, lp[2]]), xformPt([lp[0] + 0.28, lp[1] + 0.52, lp[2] + 0.10]), 0.045 * scale, [0.85, 0.48, 0.16]);
       } else if (m.kind === 'weight') {
         const lp = [np[0], np[1] + 0.20, np[2]];
-        mb.orientedBox(
-          xformPt(lp),
-          rotVec([0.30 * scale, 0, 0]),
-          rotVec([0, 0.20 * scale, 0]),
-          rotVec([0, 0, 0.30 * scale]),
-          [0.94, 0.42, 0.10]
-        );
+        mb.orientedBox(xformPt(lp), rotVec([0.30 * scale, 0, 0]), rotVec([0, 0.20 * scale, 0]), rotVec([0, 0, 0.30 * scale]), [0.94, 0.42, 0.10]);
       }
     }
 
-    // 16-Gon Extruded Polygon Wheels + Visible Coil Springs
+    // 3. 3D Rounded-Shoulder Torus/Cylinder Wheels + 3 Distinct Suspension Linkages!
     const wheelTelemMap = new Map();
     for (const wt of snap.wheels) wheelTelemMap.set(wt.wheel_id, wt);
     const wheelHubLocalMap = new Map();
+    const liveAxlePairs = [];
 
     for (const w of bp.wheels) {
       const np = nodeMap.get(w.node_id);
       if (!np) continue;
       const wt = wheelTelemMap.get(w.id);
       const radius = w.size === 'small' ? 0.28 : (w.size === 'monster' ? 0.70 : 0.42);
-      const width = w.size === 'small' ? 0.22 : (w.size === 'monster' ? 0.52 : 0.32);
-      const rest = w.size === 'small' ? 0.34 : (w.size === 'monster' ? 0.58 : 0.44);
+      const width = w.size === 'small' ? 0.22 : (w.size === 'monster' ? 0.54 : 0.32);
+      const rest = w.size === 'small' ? 0.34 : (w.size === 'monster' ? 0.62 : 0.46);
       const comp = wt ? wt.compression_m : rest * 0.25;
+      const squish = wt ? (wt.tire_squish_m || 0) : 0;
+      const camberRad = wt ? ((wt.camber_deg || 0) * Math.PI) / 180 : 0;
       const steer = wt ? wt.steer_angle_rad : 0;
       const spin = wt ? wt.spin_angle_rad : 0;
+      const susp = w.suspension || 'coilover';
+      const tireKind = w.tire || 'pneumatic';
 
-      const hubLocal = [np[0], np[1] - (rest - comp), np[2]];
-      wheelHubLocalMap.set(w.id, { hubLocal, radius, width });
+      const trailZ = susp === 'trailing_arm' ? (0.85 - Math.sqrt(Math.max(0.05, 0.85 * 0.85 - comp * comp))) : 0;
+      const hubLocal = [np[0], np[1] - (rest - comp) + squish * 0.5, np[2] + trailZ];
+      wheelHubLocalMap.set(w.id, { hubLocal, radius, width, nodePos: np, susp });
 
-      // Zig-zag visible coil spring from frame node down to wheel hub!
-      const springSegs = 5;
-      let prevS = xformPt(np);
-      for (let i = 1; i <= springSegs; i++) {
-        const t = i / springSegs;
-        const zig = (i < springSegs) ? ((i % 2 === 0 ? 1 : -1) * 0.075) : 0;
-        const pt = xformPt([
-          np[0] + zig,
-          np[1] + (hubLocal[1] - np[1]) * t,
-          np[2],
-        ]);
-        mb.strut(prevS, pt, 0.025 * scale, [0.22, 0.74, 0.96]);
-        prevS = pt;
+      // Render suspension linkage geometry according to `Coilover`, `TrailingArm`, or `LiveAxle`!
+      if (susp === 'trailing_arm') {
+        const pivot = [np[0], np[1] - 0.08, np[2] - 0.62];
+        mb.strut(xformPt(pivot), xformPt(hubLocal), 0.036 * scale, [0.95, 0.50, 0.14]);
+        mb.strut(xformPt(np), xformPt(hubLocal), 0.024 * scale, [0.96, 0.82, 0.16]);
+      } else {
+        const springCol = susp === 'live_axle' ? [0.92, 0.28, 0.28] : [0.22, 0.74, 0.96];
+        const springSegs = 5;
+        let prevS = xformPt(np);
+        for (let i = 1; i <= springSegs; i++) {
+          const t = i / springSegs;
+          const zig = (i < springSegs) ? ((i % 2 === 0 ? 1 : -1) * 0.075) : 0;
+          const pt = xformPt([np[0] + zig, np[1] + (hubLocal[1] - np[1]) * t, np[2]]);
+          mb.strut(prevS, pt, 0.026 * scale, springCol);
+          prevS = pt;
+        }
+        if (susp === 'live_axle' && np[0] < -0.1) {
+          // Pair with right-side LiveAxle wheel for solid axle housing + red anti-roll bar!
+          const partner = bp.wheels.find((ow) => {
+            if (ow.id === w.id || ow.suspension !== 'live_axle') return false;
+            const op = nodeMap.get(ow.node_id);
+            return op && Math.abs(op[0] + np[0]) < 0.15 && Math.abs(op[2] - np[2]) < 0.15;
+          });
+          if (partner) liveAxlePairs.push([w.id, partner.id]);
+        }
       }
 
-      // 16-sided flat-shaded extruded polygon wheel!
-      this.emitPolygonWheel(
+      this.emit3DTorusWheel(
         mb,
         hubLocal,
         radius,
         width,
         steer,
         spin,
+        camberRad * 0.45,
+        squish,
+        tireKind,
         xformPt,
         scale,
         uiState.pendingWheelId === w.id
       );
     }
 
-    // Shared Track Belts (`n >= 2` outer-tangent loop with marching grouser cleats!)
+    // Solid Live-Axle Beams & Red Anti-Roll Torsion Bars spanning left-to-right!
+    for (const [idL, idR] of liveAxlePairs) {
+      const hL = wheelHubLocalMap.get(idL), hR = wheelHubLocalMap.get(idR);
+      if (hL && hR) {
+        mb.strut(xformPt(hL.hubLocal), xformPt(hR.hubLocal), 0.048 * scale, [0.36, 0.39, 0.45]);
+        const arbL = [hL.nodePos[0] * 0.85, hL.nodePos[1] - 0.12, hL.nodePos[2] - 0.14];
+        const arbR = [hR.nodePos[0] * 0.85, hR.nodePos[1] - 0.12, hR.nodePos[2] - 0.14];
+        mb.strut(xformPt(arbL), xformPt(arbR), 0.024 * scale, [0.94, 0.22, 0.24]);
+      }
+    }
+
+    // 4. Shared Track Belts (`n >= 2`)
     const trackTelemMap = new Map();
     for (const tt of snap.tracks) trackTelemMap.set(tt.track_id, tt);
     for (const tr of bp.tracks) {
       const hubs = tr.wheel_ids.map((id) => wheelHubLocalMap.get(id)).filter(Boolean);
       if (hubs.length >= 2) {
         const tt = trackTelemMap.get(tr.id);
-        const offset = tt ? tt.belt_offset_m : 0;
-        this.emitTrackBelt(mb, hubs, offset, xformPt, rotVec, scale);
+        this.emitTrackBelt(mb, hubs, tt ? tt.belt_offset_m : 0, xformPt, rotVec, scale);
       }
     }
 
-    // Visible Drive Chains (Motor -> Wheel/Sprocket, pulsing emerald links!)
+    // 5. Visible Drive Chains & Steer Rods
     const phase = (snap.tick * 0.04) % 1.0;
     for (const c of bp.chains) {
       const mp = motorPosMap.get(c.motor_id);
       const wh = wheelHubLocalMap.get(c.wheel_id);
       if (!mp || !wh) continue;
-      const a = xformPt(mp);
-      const b = xformPt(wh.hubLocal);
+      const a = xformPt(mp), b = xformPt(wh.hubLocal);
       mb.strut(a, b, 0.024 * scale, [0.14, 0.84, 0.40]);
-      // Animated chain link beads marching along the chain
       for (let k = 0; k < 3; k++) {
         const t = (phase + k / 3) % 1.0;
         const p = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
@@ -575,7 +551,6 @@ export class Renderer {
       }
     }
 
-    // Visible Steering Tie-Rods (Cab floor -> Steered Wheel hubs)
     const helmStub = [snap.cab_center_local[0], snap.cab_center_local[1] - 0.42, snap.cab_center_local[2] - 0.35];
     for (const sr of bp.steer_rods) {
       if (bp.tracks.some((t) => t.wheel_ids.includes(sr.wheel_id))) continue;
@@ -585,11 +560,9 @@ export class Renderer {
       mb.strut(xformPt(helmStub), xformPt(wh.hubLocal), 0.022 * scale, col);
     }
 
-    // Center-of-Mass Dangling Brass Plumb-Bob in Build mode & on Miniature Bench!
     if (showHandles || scale < 0.5) {
       const comWorld = xformPt(snap.com_local);
-      const dropLen = 0.85 * scale;
-      const tipWorld = [comWorld[0], comWorld[1] - dropLen, comWorld[2]];
+      const tipWorld = [comWorld[0], comWorld[1] - 0.85 * scale, comWorld[2]];
       const safe = snap.summary.static_tip_angle_deg >= 25;
       const bobCol = safe ? [0.98, 0.78, 0.12] : [0.96, 0.22, 0.22];
       mb.strut(comWorld, tipWorld, 0.018 * scale, bobCol);
@@ -598,42 +571,64 @@ export class Renderer {
     }
   }
 
-  emitPolygonWheel(mb, hubLocal, radius, width, steerRad, spinRad, xformPt, scale, highlight) {
+  // 3D Volumetric Rounded-Shoulder Cylinder-Torus Tire with Camber, Radial Squish & Pneumatic/Solid styling!
+  emit3DTorusWheel(mb, hubLocal, radius, width, steerRad, spinRad, camberRad, squish, tireKind, xformPt, scale, highlight) {
     const N = 16;
     const hw = width * 0.5;
+    const crownW = hw * 0.62;
+    const shoulderR = Math.max(0.08, radius - 0.075 * width);
+
     const cs = Math.cos(-steerRad), sn = Math.sin(-steerRad);
+    const cc = Math.cos(camberRad), sc = Math.sin(camberRad);
+
     const wheelPt = (lx, ly, lz) => {
-      // Spin in (ly, lz) sagittal rolling plane, then steer about +Y
-      const ry = ly * Math.cos(spinRad) - lz * Math.sin(spinRad);
+      // Spin in (ly, lz), apply bottom contact-patch radial squish, camber about Z, steer about Y
+      let ry = ly * Math.cos(spinRad) - lz * Math.sin(spinRad);
       const rz = ly * Math.sin(spinRad) + lz * Math.cos(spinRad);
-      const sx = lx * cs + rz * sn;
-      const sz = -lx * sn + rz * cs;
-      return xformPt([hubLocal[0] + sx, hubLocal[1] + ry, hubLocal[2] + sz]);
+      if (ry < -radius * 0.55 && squish > 0.002) {
+        ry = Math.max(-radius + squish * 1.35, ry);
+      }
+      const cx = lx * cc - ry * sc;
+      const cy = lx * sc + ry * cc;
+      const sx = cx * cs + rz * sn;
+      const sz = -cx * sn + rz * cs;
+      return xformPt([hubLocal[0] + sx, hubLocal[1] + cy, hubLocal[2] + sz]);
     };
 
-    const hubL = wheelPt(-hw, 0, 0);
-    const hubR = wheelPt(hw, 0, 0);
-    const tireDark = highlight ? [0.20, 0.75, 0.85] : [0.16, 0.17, 0.20];
-    const tireLug = highlight ? [0.35, 0.90, 0.98] : [0.24, 0.26, 0.30];
-    const rimCol = [0.76, 0.78, 0.82];
-    const spokeCol = [0.95, 0.68, 0.14];
+    const isSolid = tireKind === 'solid';
+    const hubL = wheelPt(-hw * 0.92, 0, 0);
+    const hubR = wheelPt(hw * 0.92, 0, 0);
+    const treadA = highlight ? [0.20, 0.78, 0.88] : (isSolid ? [0.28, 0.25, 0.22] : [0.15, 0.16, 0.19]);
+    const treadB = highlight ? [0.35, 0.92, 0.98] : (isSolid ? [0.45, 0.34, 0.22] : [0.23, 0.25, 0.29]);
+    const shoulderCol = isSolid ? [0.52, 0.36, 0.20] : [0.20, 0.22, 0.26];
+    const rimCol = isSolid ? [0.62, 0.52, 0.40] : [0.78, 0.80, 0.84];
+    const spokeCol = isSolid ? [0.88, 0.40, 0.16] : [0.96, 0.74, 0.14];
 
     for (let i = 0; i < N; i++) {
       const a0 = (i / N) * Math.PI * 2;
       const a1 = ((i + 1) / N) * Math.PI * 2;
-      const y0 = Math.sin(a0) * radius, z0 = Math.cos(a0) * radius;
-      const y1 = Math.sin(a1) * radius, z1 = Math.cos(a1) * radius;
+      const s0 = Math.sin(a0), c0 = Math.cos(a0);
+      const s1 = Math.sin(a1), c1 = Math.cos(a1);
 
-      const l0 = wheelPt(-hw, y0, z0), l1 = wheelPt(-hw, y1, z1);
-      const r0 = wheelPt(hw, y0, z0),  r1 = wheelPt(hw, y1, z1);
-      const treadCol = (i % 2 === 0) ? tireDark : tireLug;
+      // Center crown tread band + Left & Right 3D beveled torus shoulders!
+      const cL0 = wheelPt(-crownW, s0 * radius, c0 * radius);
+      const cL1 = wheelPt(-crownW, s1 * radius, c1 * radius);
+      const cR0 = wheelPt(crownW, s0 * radius, c0 * radius);
+      const cR1 = wheelPt(crownW, s1 * radius, c1 * radius);
 
-      // Extruded tread quad across Left & Right 2D polygon shoulder slices!
-      mb.quad(l0, r0, r1, l1, treadCol);
-      // Left & right sidewall facets
-      const sideCol = (i % 5 === 0) ? spokeCol : ((i % 2 === 0) ? rimCol : tireDark);
-      mb.tri(hubL, l1, l0, sideCol);
-      mb.tri(hubR, r0, r1, sideCol);
+      const sL0 = wheelPt(-hw, s0 * shoulderR, c0 * shoulderR);
+      const sL1 = wheelPt(-hw, s1 * shoulderR, c1 * shoulderR);
+      const sR0 = wheelPt(hw, s0 * shoulderR, c0 * shoulderR);
+      const sR1 = wheelPt(hw, s1 * shoulderR, c1 * shoulderR);
+
+      const col = (i % 2 === 0) ? treadA : treadB;
+      mb.quad(cL0, cR0, cR1, cL1, col);
+      mb.quad(sL0, cL0, cL1, sL1, shoulderCol);
+      mb.quad(cR0, sR0, sR1, cR1, shoulderCol);
+
+      const sideCol = (i % 5 === 0) ? spokeCol : ((i % 2 === 0) ? rimCol : treadA);
+      mb.tri(hubL, sL1, sL0, sideCol);
+      mb.tri(hubR, sR0, sR1, sideCol);
     }
   }
 
@@ -642,7 +637,6 @@ export class Renderer {
     const beltCol = [0.20, 0.22, 0.25];
     const cleatCol = [0.85, 0.58, 0.14];
 
-    // Connect adjacent rollers along upper and lower outer tangents
     for (let i = 0; i < hubs.length; i++) {
       const a = hubs[i];
       const b = hubs[(i + 1) % hubs.length];
@@ -655,7 +649,6 @@ export class Renderer {
       const pbR = xformPt([b.hubLocal[0] + hw, b.hubLocal[1] + signY * b.radius, b.hubLocal[2]]);
       mb.quad(paL, paR, pbR, pbL, beltCol);
 
-      // Animated grouser cleats marching along each straight belt run
       const spanDz = b.hubLocal[2] - a.hubLocal[2];
       const spanDy = (b.hubLocal[1] + signY * b.radius) - (a.hubLocal[1] + signY * a.radius);
       const spanLen = Math.hypot(spanDz, spanDy) || 1;
@@ -679,7 +672,6 @@ export class Renderer {
       }
     }
 
-    // Front & rear sprocket semicircular wrap caps
     const first = hubs[0];
     const last = hubs[hubs.length - 1];
     for (const [endHub, dirSign] of [[first, -1], [last, 1]]) {
@@ -697,46 +689,23 @@ export class Renderer {
     }
   }
 
-  // Sealed Biostasis Cockpit structural cage (strong VR visual rest-frame!)
   emitSealedCabFrame(mb, cabC, xformPt, rotVec, scale, steerNorm) {
     const cageCol = [0.16, 0.19, 0.25];
     const trimCol = [0.85, 0.62, 0.12];
     const hx = 0.62, hy = 0.56, hz = 0.66;
     const corner = (sx, sy, sz) => xformPt([cabC[0] + sx * hx, cabC[1] + sy * hy, cabC[2] + sz * hz]);
 
-    // Floor pan & roof plate
-    mb.orientedBox(
-      xformPt([cabC[0], cabC[1] - hy, cabC[2]]),
-      rotVec([hx, 0, 0]),
-      rotVec([0, 0.04, 0]),
-      rotVec([0, 0, hz]),
-      [0.12, 0.14, 0.18]
-    );
-    mb.orientedBox(
-      xformPt([cabC[0], cabC[1] + hy, cabC[2] + 0.08]),
-      rotVec([hx, 0, 0]),
-      rotVec([0, 0.035, 0]),
-      rotVec([0, 0, hz * 0.88]),
-      cageCol
-    );
-    // Lower dashboard bulkhead
-    mb.orientedBox(
-      xformPt([cabC[0], cabC[1] - 0.26, cabC[2] - hz + 0.10]),
-      rotVec([hx, 0, 0]),
-      rotVec([0, 0.24, 0]),
-      rotVec([0, 0, 0.11]),
-      [0.18, 0.21, 0.28]
-    );
+    mb.orientedBox(xformPt([cabC[0], cabC[1] - hy, cabC[2]]), rotVec([hx, 0, 0]), rotVec([0, 0.04, 0]), rotVec([0, 0, hz]), [0.12, 0.14, 0.18]);
+    mb.orientedBox(xformPt([cabC[0], cabC[1] + hy, cabC[2] + 0.08]), rotVec([hx, 0, 0]), rotVec([0, 0.035, 0]), rotVec([0, 0, hz * 0.88]), cageCol);
+    mb.orientedBox(xformPt([cabC[0], cabC[1] - 0.26, cabC[2] - hz + 0.10]), rotVec([hx, 0, 0]), rotVec([0, 0.24, 0]), rotVec([0, 0, 0.11]), [0.18, 0.21, 0.28]);
 
-    // Armored A-pillars, B-pillars, and windshield roll-bars
     mb.strut(corner(-1, -1, -1), corner(-0.92, 1, -0.82), 0.042 * scale, cageCol);
     mb.strut(corner(1, -1, -1), corner(0.92, 1, -0.82), 0.042 * scale, cageCol);
     mb.strut(corner(-1, -1, 1), corner(-0.95, 1, 0.95), 0.045 * scale, cageCol);
     mb.strut(corner(1, -1, 1), corner(0.95, 1, 0.95), 0.045 * scale, cageCol);
     mb.strut(corner(-0.92, 1, -0.82), corner(0.92, 1, -0.82), 0.038 * scale, trimCol);
 
-    // Animated Steering Yoke inside the cab!
-    const yokeHub = [cabC[0], cabC[1] - 0.08, cabC[2] - 0.44];
+    const yokeHub = [cabC[0], cabC[1] - 0.06, cabC[2] - 0.44];
     const ang = -steerNorm * 0.85;
     const ca = Math.cos(ang), sa = Math.sin(ang);
     const gripL = xformPt([yokeHub[0] - 0.16 * ca, yokeHub[1] - 0.16 * sa, yokeHub[2]]);
@@ -747,11 +716,8 @@ export class Renderer {
     mb.strut(gripR, xformPt([yokeHub[0] + 0.16 * ca + 0.06 * sa, yokeHub[1] + 0.16 * sa - 0.06 * ca, yokeHub[2]]), 0.022, [0.92, 0.28, 0.14]);
   }
 
-  // Render the 5 movable interior living/control modules inside the Biostasis Cab!
   emitCockpitInterior(mb, snap, xformPt, rotVec, uiState) {
     const cabC = snap.cab_center_local;
-    // 5 interior slot anchor offsets relative to Cab center:
-    // [0] Left Bulkhead, [1] Left Dash, [2] Center Console, [3] Right Dash, [4] Overhead Rail
     const slotOffsets = [
       [-0.50, 0.02, -0.08],
       [-0.36, -0.06, -0.48],
@@ -759,55 +725,28 @@ export class Renderer {
       [0.36, -0.06, -0.48],
       [0.0, 0.42, -0.36],
     ];
-
-    const slots = snap.blueprint.cockpit?.slots || [
-      'biostasis_pod', 'radar_hex', 'workbench', 'panic_box', 'empty'
-    ];
+    const slots = snap.blueprint.cockpit?.slots || ['biostasis_pod', 'radar_hex', 'workbench', 'panic_box', 'empty'];
 
     for (let i = 0; i < 5; i++) {
       const off = slotOffsets[i];
       const anchorLocal = [cabC[0] + off[0], cabC[1] + off[1], cabC[2] + off[2]];
-      const anchorWorld = xformPt(anchorLocal);
       const mod = slots[i];
-
-      // Small mounting rail bracket
-      mb.orientedBox(
-        anchorWorld,
-        rotVec([0.09, 0, 0]),
-        rotVec([0, 0.015, 0]),
-        rotVec([0, 0, 0.07]),
-        [0.26, 0.30, 0.38]
-      );
+      mb.orientedBox(xformPt(anchorLocal), rotVec([0.09, 0, 0]), rotVec([0, 0.015, 0]), rotVec([0, 0, 0.07]), [0.26, 0.30, 0.38]);
 
       if (mod === 'biostasis_pod') {
-        // Bubbling nutrient-gel Biostasis Tank (shifts cyan -> orange -> red on high G / rollover!)
-        const danger = snap.rolled_over || snap.impact_g > 2.5;
-        const fluidCol = snap.rolled_over
+        const danger = snap.rolled_over || snap.impact_g > 2.5 || snap.broken_struts > 0;
+        const fluidCol = (snap.rolled_over || snap.broken_struts > 0)
           ? [0.95, 0.20, 0.22]
           : (danger ? [0.96, 0.58, 0.12] : [0.12, 0.85, 0.90]);
-        mb.orientedBox(
-          xformPt([anchorLocal[0], anchorLocal[1] + 0.11, anchorLocal[2]]),
-          rotVec([0.065, 0, 0]),
-          rotVec([0, 0.11, 0]),
-          rotVec([0, 0, 0.065]),
-          fluidCol
-        );
-        // Rising low-poly life-support bubbles
+        mb.orientedBox(xformPt([anchorLocal[0], anchorLocal[1] + 0.11, anchorLocal[2]]), rotVec([0.065, 0, 0]), rotVec([0, 0.11, 0]), rotVec([0, 0, 0.065]), fluidCol);
         for (let b = 0; b < 3; b++) {
           const bt = ((snap.tick * 0.012 + b * 0.33) % 1.0) * 0.18 - 0.07;
           const bp = xformPt([anchorLocal[0] + (b - 1) * 0.02, anchorLocal[1] + 0.11 + bt, anchorLocal[2]]);
           mb.orientedBox(bp, rotVec([0.016, 0, 0]), rotVec([0, 0.016, 0]), rotVec([0, 0, 0.016]), [0.92, 1.0, 1.0]);
         }
       } else if (mod === 'radar_hex') {
-        // 3D Armored Core / Pokemon Compromise Radar CRT screen right on the dash!
         const crtCenter = [anchorLocal[0], anchorLocal[1] + 0.08, anchorLocal[2]];
-        mb.orientedBox(
-          xformPt(crtCenter),
-          rotVec([0.11, 0, 0]),
-          rotVec([0, 0.085, 0]),
-          rotVec([0, 0, 0.03]),
-          [0.09, 0.14, 0.12]
-        );
+        mb.orientedBox(xformPt(crtCenter), rotVec([0.11, 0, 0]), rotVec([0, 0.085, 0]), rotVec([0, 0, 0.03]), [0.09, 0.14, 0.12]);
         const r = snap.summary.radar;
         const vals = [r.punch, r.climb, r.nimble, r.planted, r.clearance, r.heft];
         for (let a = 0; a < 6; a++) {
@@ -820,31 +759,11 @@ export class Renderer {
           mb.tri(pC, p0, p1, [0.96, 0.78, 0.15]);
         }
       } else if (mod === 'panic_box') {
-        // Guarded Emergency Bay / Quickload Switchbox
-        mb.orientedBox(
-          xformPt([anchorLocal[0], anchorLocal[1] + 0.055, anchorLocal[2]]),
-          rotVec([0.08, 0, 0]),
-          rotVec([0, 0.055, 0]),
-          rotVec([0, 0, 0.06]),
-          [0.24, 0.14, 0.14]
-        );
-        // Chunky red quickload toggle lever
-        mb.strut(
-          xformPt([anchorLocal[0], anchorLocal[1] + 0.06, anchorLocal[2] + 0.04]),
-          xformPt([anchorLocal[0], anchorLocal[1] + 0.12, anchorLocal[2] + 0.09]),
-          0.015,
-          [0.95, 0.22, 0.18]
-        );
+        mb.orientedBox(xformPt([anchorLocal[0], anchorLocal[1] + 0.055, anchorLocal[2]]), rotVec([0.08, 0, 0]), rotVec([0, 0.055, 0]), rotVec([0, 0, 0.06]), [0.24, 0.14, 0.14]);
+        mb.strut(xformPt([anchorLocal[0], anchorLocal[1] + 0.06, anchorLocal[2] + 0.04]), xformPt([anchorLocal[0], anchorLocal[1] + 0.12, anchorLocal[2] + 0.09]), 0.015, [0.95, 0.22, 0.18]);
       } else if (mod === 'workbench') {
-        // 1:10 LIVE MINIATURE HOLO-WORKBENCH synced 1:1 with your full-scale rig!
         const trayPos = [anchorLocal[0], anchorLocal[1] + 0.03, anchorLocal[2]];
-        mb.orientedBox(
-          xformPt(trayPos),
-          rotVec([0.16, 0, 0]),
-          rotVec([0, 0.012, 0]),
-          rotVec([0, 0, 0.14]),
-          [0.12, 0.25, 0.32]
-        );
+        mb.orientedBox(xformPt(trayPos), rotVec([0.16, 0, 0]), rotVec([0, 0.012, 0]), rotVec([0, 0, 0.14]), [0.12, 0.25, 0.32]);
         const miniScale = 0.055;
         const miniXform = (pt) => xformPt([
           trayPos[0] + pt[0] * miniScale,
@@ -859,9 +778,7 @@ export class Renderer {
 
   renderView(viewProj, camPos, viewport) {
     const gl = this.gl;
-    if (viewport) {
-      gl.viewport(viewport.x, viewport.y, viewport.width, viewport.height);
-    }
+    if (viewport) gl.viewport(viewport.x, viewport.y, viewport.width, viewport.height);
     gl.useProgram(this.prog);
     gl.uniformMatrix4fv(this.uViewProj, false, viewProj);
     gl.uniform3fv(this.uCamPos, camPos);

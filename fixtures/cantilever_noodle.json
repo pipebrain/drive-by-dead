@@ -1,0 +1,244 @@
+{
+  "schema_version": 2,
+  "name": "Cantilever Noodle",
+  "symmetry_x": true,
+  "nodes": [
+    {
+      "id": 1,
+      "pos": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "id": 2,
+      "pos": [
+        0.0,
+        1.0,
+        1.75
+      ]
+    },
+    {
+      "id": 3,
+      "pos": [
+        0.0,
+        1.25,
+        -1.25
+      ]
+    },
+    {
+      "id": 4,
+      "pos": [
+        0.0,
+        1.25,
+        -2.75
+      ]
+    },
+    {
+      "id": 5,
+      "pos": [
+        -0.75,
+        0.75,
+        -0.75
+      ]
+    },
+    {
+      "id": 6,
+      "pos": [
+        0.75,
+        0.75,
+        -0.75
+      ]
+    },
+    {
+      "id": 7,
+      "pos": [
+        -0.75,
+        0.75,
+        1.75
+      ]
+    },
+    {
+      "id": 8,
+      "pos": [
+        0.75,
+        0.75,
+        1.75
+      ]
+    },
+    {
+      "id": 9,
+      "pos": [
+        0.0,
+        2.0,
+        0.0
+      ]
+    }
+  ],
+  "struts": [
+    {
+      "id": 10,
+      "a": 1,
+      "b": 2
+    },
+    {
+      "id": 11,
+      "a": 1,
+      "b": 3
+    },
+    {
+      "id": 12,
+      "a": 3,
+      "b": 4
+    },
+    {
+      "id": 13,
+      "a": 1,
+      "b": 5
+    },
+    {
+      "id": 14,
+      "a": 1,
+      "b": 6
+    },
+    {
+      "id": 15,
+      "a": 2,
+      "b": 7
+    },
+    {
+      "id": 16,
+      "a": 2,
+      "b": 8
+    },
+    {
+      "id": 17,
+      "a": 5,
+      "b": 7
+    },
+    {
+      "id": 18,
+      "a": 6,
+      "b": 8
+    },
+    {
+      "id": 19,
+      "a": 1,
+      "b": 9
+    },
+    {
+      "id": 40,
+      "a": 9,
+      "b": 2
+    },
+    {
+      "id": 41,
+      "a": 9,
+      "b": 5
+    },
+    {
+      "id": 42,
+      "a": 9,
+      "b": 6
+    },
+    {
+      "id": 43,
+      "a": 9,
+      "b": 7
+    },
+    {
+      "id": 44,
+      "a": 9,
+      "b": 8
+    }
+  ],
+  "mounts": [
+    {
+      "id": 20,
+      "node_id": 1,
+      "kind": "cab"
+    },
+    {
+      "id": 21,
+      "node_id": 2,
+      "kind": "motor"
+    },
+    {
+      "id": 22,
+      "node_id": 4,
+      "kind": "weight"
+    }
+  ],
+  "wheels": [
+    {
+      "id": 30,
+      "node_id": 5,
+      "size": "standard",
+      "tire": "solid",
+      "suspension": "live_axle"
+    },
+    {
+      "id": 31,
+      "node_id": 6,
+      "size": "standard",
+      "tire": "solid",
+      "suspension": "live_axle"
+    },
+    {
+      "id": 32,
+      "node_id": 7,
+      "size": "standard",
+      "tire": "pneumatic",
+      "suspension": "trailing_arm"
+    },
+    {
+      "id": 33,
+      "node_id": 8,
+      "size": "standard",
+      "tire": "pneumatic",
+      "suspension": "trailing_arm"
+    }
+  ],
+  "chains": [
+    {
+      "motor_id": 21,
+      "wheel_id": 32,
+      "reversed": false
+    },
+    {
+      "motor_id": 21,
+      "wheel_id": 33,
+      "reversed": false
+    }
+  ],
+  "steer_rods": [
+    {
+      "wheel_id": 30,
+      "inverted": false
+    },
+    {
+      "wheel_id": 31,
+      "inverted": false
+    }
+  ],
+  "tracks": [],
+  "cockpit": {
+    "slots": [
+      "biostasis_pod",
+      "radar_hex",
+      "workbench",
+      "panic_box",
+      "empty"
+    ]
+  },
+  "tuning": {
+    "diff": "limited_slip",
+    "spring_scale": 1.0,
+    "damping_scale": 1.0,
+    "grip_scale": 1.08,
+    "frame_flex": true,
+    "allow_fracture": true,
+    "weld_toughness": 1.0
+  }
+}

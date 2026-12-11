@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "name": "Stilt-Walker Tower",
   "symmetry_x": true,
   "nodes": [
@@ -123,22 +123,30 @@
     {
       "id": 30,
       "node_id": 4,
-      "size": "small"
+      "size": "small",
+      "tire": "solid",
+      "suspension": "coilover"
     },
     {
       "id": 31,
       "node_id": 5,
-      "size": "small"
+      "size": "small",
+      "tire": "solid",
+      "suspension": "coilover"
     },
     {
       "id": 32,
       "node_id": 6,
-      "size": "small"
+      "size": "small",
+      "tire": "solid",
+      "suspension": "coilover"
     },
     {
       "id": 33,
       "node_id": 7,
-      "size": "small"
+      "size": "small",
+      "tire": "solid",
+      "suspension": "coilover"
     }
   ],
   "chains": [
@@ -182,5 +190,14 @@
       "panic_box",
       "empty"
     ]
+  },
+  "tuning": {
+    "diff": "limited_slip",
+    "spring_scale": 1.0,
+    "damping_scale": 1.0,
+    "grip_scale": 1.08,
+    "frame_flex": true,
+    "allow_fracture": true,
+    "weld_toughness": 1.0
   }
 }

@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "name": "Yard Skate",
   "symmetry_x": true,
   "nodes": [
@@ -58,6 +58,14 @@
         0.75,
         1.5
       ]
+    },
+    {
+      "id": 8,
+      "pos": [
+        0.0,
+        1.25,
+        0.25
+      ]
     }
   ],
   "struts": [
@@ -100,16 +108,31 @@
       "id": 17,
       "a": 5,
       "b": 7
+    },
+    {
+      "id": 18,
+      "a": 1,
+      "b": 8
+    },
+    {
+      "id": 19,
+      "a": 2,
+      "b": 8
+    },
+    {
+      "id": 20,
+      "a": 3,
+      "b": 8
     }
   ],
   "mounts": [
     {
-      "id": 20,
+      "id": 21,
       "node_id": 1,
       "kind": "cab"
     },
     {
-      "id": 21,
+      "id": 22,
       "node_id": 2,
       "kind": "motor"
     }
@@ -118,32 +141,40 @@
     {
       "id": 30,
       "node_id": 4,
-      "size": "standard"
+      "size": "standard",
+      "tire": "pneumatic",
+      "suspension": "coilover"
     },
     {
       "id": 31,
       "node_id": 5,
-      "size": "standard"
+      "size": "standard",
+      "tire": "pneumatic",
+      "suspension": "coilover"
     },
     {
       "id": 32,
       "node_id": 6,
-      "size": "standard"
+      "size": "standard",
+      "tire": "pneumatic",
+      "suspension": "trailing_arm"
     },
     {
       "id": 33,
       "node_id": 7,
-      "size": "standard"
+      "size": "standard",
+      "tire": "pneumatic",
+      "suspension": "trailing_arm"
     }
   ],
   "chains": [
     {
-      "motor_id": 21,
+      "motor_id": 22,
       "wheel_id": 32,
       "reversed": false
     },
     {
-      "motor_id": 21,
+      "motor_id": 22,
       "wheel_id": 33,
       "reversed": false
     }
@@ -167,5 +198,14 @@
       "panic_box",
       "empty"
     ]
+  },
+  "tuning": {
+    "diff": "limited_slip",
+    "spring_scale": 1.0,
+    "damping_scale": 1.0,
+    "grip_scale": 1.08,
+    "frame_flex": true,
+    "allow_fracture": true,
+    "weld_toughness": 1.0
   }
 }

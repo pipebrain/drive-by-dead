@@ -170,13 +170,55 @@ button {
   position: fixed;
   top: 54px;
   right: 10px;
-  width: 262px;
+  width: 272px;
   max-height: calc(100vh - 150px);
   overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 6px;
   z-index: 9;
+}
+
+.lab-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.lab-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  color: var(--muted);
+}
+
+.lab-row b {
+  color: var(--cyan);
+}
+
+.lab-row input[type="range"] {
+  width: 112px;
+  accent-color: var(--accent);
+}
+
+.lab-row select {
+  background: #141822;
+  color: var(--ink);
+  border: 1px solid #475066;
+  font-family: inherit;
+  font-size: 11px;
+  padding: 2px 4px;
+}
+
+.lab-checks {
+  display: flex;
+  justify-content: space-between;
+  padding-top: 3px;
+  border-top: 1px dashed #374151;
+  color: var(--ink);
+  font-weight: 700;
 }
 
 .hud-panel {

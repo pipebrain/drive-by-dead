@@ -3,19 +3,17 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>DRIVE-BY DEAD — Frame + Wheel Builder Prototype v0</title>
+  <title>DRIVE-BY DEAD — Physics v1 (3D Tires, Suspensions &amp; Frame Stress)</title>
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
   <canvas id="glCanvas" aria-label="DRIVE-BY DEAD 3D Sealed Biostasis Cab and Proving Yard"></canvas>
 
-  <!-- Rollover / High-G Peripheral Comfort Vignette (VR & 1st-Person Cab comfort) -->
   <div id="comfortVignette" class="vignette" aria-hidden="true"></div>
 
-  <!-- Compact Single-Row Top Bar (< 10% viewport height per Modern Web Guidance) -->
   <header class="top-bar">
     <div class="brand-group">
-      <span class="badge-title">DRIVE-BY DEAD <small>v0</small></span>
+      <span class="badge-title">DRIVE-BY DEAD <small>PHYSICS v1</small></span>
       <button id="btnModeToggle" type="button" class="btn-primary" title="Switch between Service Bay Builder and Proving Yard Drive (Enter)">
         DROP BAY &amp; DRIVE ⏎
       </button>
@@ -39,27 +37,32 @@
     </div>
   </header>
 
-  <!-- Live "How Screwed Are You?" Verdict Pill -->
   <div id="verdictBanner" class="verdict-banner" role="status" aria-live="polite">
-    Loading Rust/WASM simulation core…
+    Loading Rust/WASM Physics v1 core…
   </div>
 
-  <!-- Bottom Builder Tool Strip (shown in Build mode; hides cleanly when driving) -->
-  <section id="builderBar" class="builder-bar" aria-label="Frame and Wheel Builder Tools">
+  <!-- Bottom Builder Tool Strip -->
+  <section id="builderBar" class="builder-bar" aria-label="Frame, Suspension, and 3D Tire Builder Tools">
     <div class="tool-row" role="toolbar">
       <button type="button" class="tool-btn active" data-tool="move" title="Drag node on X/Z plane; hold Shift to drag Y height up/down (1)">
-        <span class="key">1</span> DRAG NODE <small>Shift=Height</small>
+        <span class="key">1</span> DRAG NODE <small>Shift=Y</small>
       </button>
-      <button type="button" class="tool-btn" data-tool="extrude" title="Drag from a node to pull out a new 0.25m steel frame tube (2)">
+      <button type="button" class="tool-btn" data-tool="extrude" title="Drag from a node to weld a 0.25m steel tube — triangulate to kill bending stress! (2)">
         <span class="key">2</span> PULL TUBE
       </button>
-      <button type="button" class="tool-btn" data-tool="wheel" title="Click a node to attach or cycle Small / Standard / Monster Spring-Wheel (3)">
-        <span class="key">3</span> SPRING-WHEEL <small id="lblWheelSub">CYCLE</small>
+      <button type="button" class="tool-btn" data-tool="wheel" title="Click a node to attach or cycle Small / Standard / Monster 3D Wheels (3)">
+        <span class="key">3</span> 3D WHEEL
+      </button>
+      <button type="button" class="tool-btn" data-tool="suspension" title="Click any wheel to cycle Coilover → Trailing Arm → Solid Live Axle + ARB (F)">
+        <span class="key">F</span> SUSPENSION
+      </button>
+      <button type="button" class="tool-btn" data-tool="tire" title="Click any wheel to toggle Pneumatic Balloon vs. Solid Scrap Rim (T)">
+        <span class="key">T</span> TIRE TYPE
       </button>
       <button type="button" class="tool-btn" data-tool="track" title="Click two inline wheels on the same side to wrap/unwrap a Tank Track Belt (4)">
         <span class="key">4</span> TRACK BELT
       </button>
-      <button type="button" class="tool-btn" data-tool="cab" title="Click any frame node to move your Sealed Biostasis Cockpit there! (5)">
+      <button type="button" class="tool-btn" data-tool="cab" title="Click any frame node to move your Sealed Biostasis Cockpit there (5)">
         <span class="key">5</span> MOVE CAB
       </button>
       <button type="button" class="tool-btn" data-tool="motor" title="Click a node to bolt on a Motor block (6)">
@@ -69,9 +72,9 @@
         <span class="key">7</span> 200KG SLAB
       </button>
       <button type="button" class="tool-btn" data-tool="chain" title="Click a Motor, then click a Wheel/Sprocket to wire a Drive Chain (8)">
-        <span class="key">8</span> DRIVE CHAIN
+        <span class="key">8</span> CHAIN
       </button>
-      <button type="button" class="tool-btn" data-tool="steer" title="Click a Wheel to attach/flip/remove a Steering Tie-Rod from Cab (9)">
+      <button type="button" class="tool-btn" data-tool="steer" title="Click a Wheel to attach/invert/remove a Steering Tie-Rod (9)">
         <span class="key">9</span> STEER ROD
       </button>
       <button type="button" class="tool-btn tool-danger" data-tool="delete" title="Click a node to strip wheel/part or cut bare frame node (0 / X)">
@@ -79,25 +82,60 @@
       </button>
     </div>
     <div id="toolHint" class="tool-hint">
-      Left-drag gold nodes to stretch wheelbase &amp; stance (hold <b>Shift</b> while dragging to raise stilts / drop belly). Right-drag to orbit, Scroll to zoom.
+      Left-drag gold nodes to stretch frame (hold <b>Shift</b> for height). Pull diagonal tubes (<b>2</b>) to triangulate glowing orange/red high-stress beams!
     </div>
   </section>
 
-  <!-- Right Collapsible Armored Core / Pokemon Compromise Radar + Presets + Cockpit Living Layout -->
+  <!-- Right HUD: Compromise Radar, Physics v1 Lab Knobs, Presets, Biostasis Cab Interior -->
   <aside class="side-hud">
     <details class="hud-panel" open>
-      <summary>COMPROMISE RADAR &amp; TELEMETRY</summary>
+      <summary>COMPROMISE RADAR &amp; FRAME STRESS</summary>
       <div class="radar-wrap">
-        <canvas id="radarCanvas" width="210" height="190"></canvas>
+        <canvas id="radarCanvas" width="210" height="184"></canvas>
       </div>
       <div id="statsReadout" class="stats-grid"></div>
       <ul id="warningList" class="warning-list"></ul>
     </details>
 
     <details class="hud-panel" open>
+      <summary>PHYSICS v1 LAB (MATH + FUN KNOBS)</summary>
+      <div class="lab-controls">
+        <label class="lab-row">
+          <span>Differential</span>
+          <select id="selDiff">
+            <option value="lsd" selected>LSD (Arcade Clutch)</option>
+            <option value="open">Open Diff (Spins on Oil)</option>
+            <option value="locked">Welded Spool (Locked)</option>
+          </select>
+        </label>
+        <label class="lab-row">
+          <span>Springs <b id="valSpring">1.0×</b></span>
+          <input id="rngSpring" type="range" min="0.4" max="2.2" step="0.1" value="1.0" />
+        </label>
+        <label class="lab-row">
+          <span>Shocks <b id="valDamp">1.0×</b></span>
+          <input id="rngDamp" type="range" min="0.4" max="2.2" step="0.1" value="1.0" />
+        </label>
+        <label class="lab-row">
+          <span>3D Dugoff Grip <b id="valGrip">1.1×</b></span>
+          <input id="rngGrip" type="range" min="0.5" max="1.8" step="0.05" value="1.10" />
+        </label>
+        <label class="lab-row">
+          <span>Weld Strength <b id="valWeld">1.0×</b></span>
+          <input id="rngWeld" type="range" min="0.35" max="2.5" step="0.05" value="1.0" />
+        </label>
+        <div class="lab-checks">
+          <label><input id="chkFlex" type="checkbox" checked /> 3D Frame Flex</label>
+          <label><input id="chkFracture" type="checkbox" checked /> Bend &amp; Snap</label>
+        </div>
+      </div>
+    </details>
+
+    <details class="hud-panel" open>
       <summary>RIDICULOUS RIG PRESETS</summary>
       <div class="preset-grid">
         <button type="button" class="btn-chip" data-preset="yard_skate">Yard Skate (4x4)</button>
+        <button type="button" class="btn-chip btn-warn" data-preset="cantilever_noodle">Cantilever Noodle!</button>
         <button type="button" class="btn-chip" data-preset="stilt_tower">2.5m Stilt Tower</button>
         <button type="button" class="btn-chip" data-preset="half_track">Half-Track Hauler</button>
         <button type="button" class="btn-chip" data-preset="doom_dozer">Doom Dozer Tank</button>
@@ -107,7 +145,7 @@
 
     <details class="hud-panel">
       <summary>BIOSTASIS CAB INTERIOR (CLICK 2 TO SWAP)</summary>
-      <p class="panel-note">You live in here — arrange your cockpit rails however you want:</p>
+      <p class="panel-note">Arrange your 5 sealed cockpit mounting rails:</p>
       <div id="cockpitSlots" class="cockpit-grid"></div>
     </details>
 
@@ -124,7 +162,6 @@
     </details>
   </aside>
 
-  <!-- Live Speed / Surface / Biostasis Pill in Bottom-Left during Drive -->
   <div id="driveTelemetry" class="drive-telemetry">
     <div class="speed-num"><span id="lblSpeed">0</span> <small>KM/H</small></div>
     <div class="tele-sub">

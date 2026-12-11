@@ -1,7 +1,7 @@
 use dbd_core::sim::{TrackTelemetry, WheelTelemetry};
 use dbd_core::{
-    analyze_blueprint, sample_proving_yard, AssemblySummary, Blueprint, ControlInput, MountKind,
-    SimWorld, SurfaceId, Vec3, WheelSize, DEFAULT_DT,
+    analyze_blueprint, sample_proving_yard, AssemblySummary, Blueprint, ControlInput, DiffKind,
+    MountKind, SimWorld, StrutTelemetry, SurfaceId, Vec3, WheelSize, DEFAULT_DT,
 };
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -24,6 +24,11 @@ struct LiveSnapshot<'a> {
     surface_label: &'static str,
     can_undo: bool,
     tick: u64,
+    deformed_nodes: Vec<(u32, [f32; 3], bool)>,
+    struts: &'a [StrutTelemetry],
+    max_stress_ratio: f32,
+    broken_struts: usize,
+    permanently_bent: bool,
     wheels: &'a [WheelTelemetry],
     tracks: &'a [TrackTelemetry],
 }
@@ -45,8 +50,13 @@ impl WasmSim {
     #[wasm_bindgen(constructor)]
     pub fn new() -> Self {
         let bp = Blueprint::preset_yard_skate();
+        let mut world = SimWorld::new(bp);
+        for _ in 0..36 {
+            world.step(ControlInput::default(), DEFAULT_DT);
+        }
+        let _ = world.quicksave();
         Self {
-            world: SimWorld::new(bp),
+            world,
             undo_stack: Vec::new(),
         }
     }
@@ -59,10 +69,14 @@ impl WasmSim {
     }
 
     fn apply_blueprint_edit(&mut self, bp: Blueprint, settle_steps: u32) {
-        self.world.rebuild_with_blueprint(bp, true);
+        let saved_frac = bp.tuning.allow_fracture;
+        let mut settle_bp = bp;
+        settle_bp.tuning.allow_fracture = false; // Show live elastic sag & stress glow on workbench without snapping mid-edit!
+        self.world.rebuild_with_blueprint(settle_bp, true);
         for _ in 0..settle_steps {
             self.world.step(ControlInput::default(), DEFAULT_DT);
         }
+        self.world.blueprint.tuning.allow_fracture = saved_frac;
     }
 
     pub fn begin_drag_snapshot(&mut self) {
@@ -71,7 +85,7 @@ impl WasmSim {
 
     pub fn undo(&mut self) -> bool {
         if let Some(prev) = self.undo_stack.pop() {
-            self.apply_blueprint_edit(prev, 28);
+            self.apply_blueprint_edit(prev, 32);
             true
         } else {
             false
@@ -85,11 +99,11 @@ impl WasmSim {
             "half_track" => Blueprint::preset_half_track(),
             "doom_dozer" => Blueprint::preset_doom_dozer(),
             "sidecar_weirdo" => Blueprint::preset_sidecar_weirdo(),
+            "cantilever_noodle" => Blueprint::preset_cantilever_noodle(),
             _ => Blueprint::preset_yard_skate(),
         };
-        // Preserve player's customized interior cockpit arrangement across preset swaps!
         bp.cockpit = self.world.blueprint.cockpit.clone();
-        self.apply_blueprint_edit(bp, 36);
+        self.apply_blueprint_edit(bp, 48);
         let _ = self.world.quicksave();
     }
 
@@ -97,14 +111,40 @@ impl WasmSim {
         self.world.blueprint.symmetry_x = enabled;
     }
 
-    /// Move a node continuously during drag (call `begin_drag_snapshot` on pointerdown).
+    /// Update Physics v1 tuning knobs live without resetting vehicle position on the proving yard!
+    #[allow(clippy::too_many_arguments)]
+    pub fn set_physics_tuning(
+        &mut self,
+        diff: &str,
+        spring_scale: f32,
+        damping_scale: f32,
+        grip_scale: f32,
+        frame_flex: bool,
+        allow_fracture: bool,
+        weld_toughness: f32,
+    ) {
+        let dk = match diff {
+            "open" => DiffKind::Open,
+            "locked" => DiffKind::Locked,
+            _ => DiffKind::LimitedSlip,
+        };
+        self.world.blueprint.tuning.diff = dk;
+        self.world.blueprint.tuning.spring_scale = spring_scale.clamp(0.35, 2.5);
+        self.world.blueprint.tuning.damping_scale = damping_scale.clamp(0.35, 2.5);
+        self.world.blueprint.tuning.grip_scale = grip_scale.clamp(0.45, 2.0);
+        self.world.blueprint.tuning.frame_flex = frame_flex;
+        self.world.blueprint.tuning.allow_fracture = allow_fracture;
+        self.world.blueprint.tuning.weld_toughness = weld_toughness.clamp(0.30, 4.0);
+        self.world.summary = analyze_blueprint(&self.world.blueprint);
+    }
+
     pub fn move_node_live(&mut self, node_id: u32, x: f32, y: f32, z: f32) {
         let mut bp = self.world.blueprint.clone();
         bp.move_node(node_id, Vec3::new(x, y, z));
         self.world.summary = analyze_blueprint(&bp);
         self.world.blueprint = bp;
         self.world.reset_on_pad(Vec3::ZERO, 0.0);
-        for _ in 0..16 {
+        for _ in 0..20 {
             self.world.step(ControlInput::default(), DEFAULT_DT);
         }
     }
@@ -113,7 +153,7 @@ impl WasmSim {
         self.push_undo();
         let mut bp = self.world.blueprint.clone();
         let new_id = bp.extrude_strut(from_node, Vec3::new(x, y, z));
-        self.apply_blueprint_edit(bp, 24);
+        self.apply_blueprint_edit(bp, 32);
         new_id
     }
 
@@ -125,13 +165,16 @@ impl WasmSim {
         let mut bp = self.world.blueprint.clone();
         bp.add_strut_unique(a, b);
         if bp.symmetry_x {
-            if let (Some(ma), Some(mb)) = (bp.find_mirror_node(a).or(Some(a)), bp.find_mirror_node(b).or(Some(b))) {
+            if let (Some(ma), Some(mb)) = (
+                bp.find_mirror_node(a).or(Some(a)),
+                bp.find_mirror_node(b).or(Some(b)),
+            ) {
                 if ma != a || mb != b {
                     bp.add_strut_unique(ma, mb);
                 }
             }
         }
-        self.apply_blueprint_edit(bp, 20);
+        self.apply_blueprint_edit(bp, 32);
     }
 
     pub fn place_mount(&mut self, node_id: u32, kind: &str) {
@@ -146,7 +189,7 @@ impl WasmSim {
         self.push_undo();
         let mut bp = self.world.blueprint.clone();
         bp.place_mount(node_id, mk);
-        self.apply_blueprint_edit(bp, 28);
+        self.apply_blueprint_edit(bp, 36);
     }
 
     pub fn place_wheel(&mut self, node_id: u32, size: &str) {
@@ -154,40 +197,54 @@ impl WasmSim {
             "small" => Some(WheelSize::Small),
             "standard" => Some(WheelSize::Standard),
             "monster" => Some(WheelSize::Monster),
-            _ => None, // cycle
+            _ => None,
         };
         self.push_undo();
         let mut bp = self.world.blueprint.clone();
         bp.place_or_cycle_wheel(node_id, pref);
-        self.apply_blueprint_edit(bp, 28);
+        self.apply_blueprint_edit(bp, 36);
+    }
+
+    pub fn cycle_suspension(&mut self, wheel_id: u32) {
+        self.push_undo();
+        let mut bp = self.world.blueprint.clone();
+        bp.cycle_wheel_suspension(wheel_id);
+        self.apply_blueprint_edit(bp, 32);
+    }
+
+    pub fn cycle_tire(&mut self, wheel_id: u32) {
+        self.push_undo();
+        let mut bp = self.world.blueprint.clone();
+        bp.cycle_wheel_tire(wheel_id);
+        self.apply_blueprint_edit(bp, 32);
     }
 
     pub fn toggle_chain(&mut self, motor_id: u32, wheel_id: u32) {
         self.push_undo();
         let mut bp = self.world.blueprint.clone();
         bp.toggle_drive_chain(motor_id, wheel_id);
-        self.apply_blueprint_edit(bp, 18);
+        self.apply_blueprint_edit(bp, 24);
     }
 
     pub fn toggle_steer_rod(&mut self, wheel_id: u32) {
         self.push_undo();
         let mut bp = self.world.blueprint.clone();
         bp.toggle_steer_rod(wheel_id);
-        self.apply_blueprint_edit(bp, 18);
+        self.apply_blueprint_edit(bp, 24);
     }
 
     pub fn toggle_track_belt(&mut self, wheel_a: u32, wheel_b: u32) {
         self.push_undo();
         let mut bp = self.world.blueprint.clone();
         bp.toggle_track_belt(wheel_a, wheel_b);
-        self.apply_blueprint_edit(bp, 24);
+        self.apply_blueprint_edit(bp, 28);
     }
 
     pub fn delete_at_node(&mut self, node_id: u32) {
         self.push_undo();
         let mut bp = self.world.blueprint.clone();
         bp.delete_node_or_attachments(node_id);
-        self.apply_blueprint_edit(bp, 24);
+        self.apply_blueprint_edit(bp, 28);
     }
 
     pub fn swap_cockpit_slots(&mut self, slot_a: usize, slot_b: usize) {
@@ -197,21 +254,17 @@ impl WasmSim {
 
     pub fn return_to_bay(&mut self) {
         self.world.reset_on_pad(Vec3::ZERO, 0.0);
-        for _ in 0..32 {
+        for _ in 0..42 {
             self.world.step(ControlInput::default(), DEFAULT_DT);
         }
     }
 
     pub fn quicksave(&mut self) -> Result<String, JsValue> {
-        self.world
-            .quicksave()
-            .map_err(|e| JsValue::from_str(&e))
+        self.world.quicksave().map_err(|e| JsValue::from_str(&e))
     }
 
     pub fn quickload(&mut self) -> Result<(), JsValue> {
-        self.world
-            .quickload()
-            .map_err(|e| JsValue::from_str(&e))
+        self.world.quickload().map_err(|e| JsValue::from_str(&e))
     }
 
     pub fn export_blueprint_json(&self) -> String {
@@ -219,12 +272,12 @@ impl WasmSim {
     }
 
     pub fn import_blueprint_json(&mut self, json: &str) -> Result<(), JsValue> {
-        let bp: Blueprint =
-            serde_json::from_str(json).map_err(|e| JsValue::from_str(&format!("JSON error: {e}")))?;
+        let bp: Blueprint = serde_json::from_str(json)
+            .map_err(|e| JsValue::from_str(&format!("JSON error: {e}")))?;
         bp.validate_for_drive()
             .map_err(|errs| JsValue::from_str(&errs.join(" ")))?;
         self.push_undo();
-        self.apply_blueprint_edit(bp, 32);
+        self.apply_blueprint_edit(bp, 36);
         Ok(())
     }
 
@@ -234,17 +287,31 @@ impl WasmSim {
             .map_err(|e| JsValue::from_str(&e))
     }
 
-    pub fn step_ticks(&mut self, ticks: u32, throttle: f32, brake: f32, steer: f32, handbrake: bool) {
+    pub fn step_ticks(
+        &mut self,
+        ticks: u32,
+        throttle: f32,
+        brake: f32,
+        steer: f32,
+        handbrake: bool,
+        in_drive_mode: bool,
+    ) {
         let input = ControlInput {
             throttle,
             brake,
             steer,
             handbrake,
         };
+        let saved_frac = self.world.blueprint.tuning.allow_fracture;
+        if !in_drive_mode {
+            // On the Service Bay workbench, display live elastic sag & glowing stress without snapping welds!
+            self.world.blueprint.tuning.allow_fracture = false;
+        }
         let n = ticks.min(12);
         for _ in 0..n {
             self.world.step(input, DEFAULT_DT);
         }
+        self.world.blueprint.tuning.allow_fracture = saved_frac;
     }
 
     pub fn state_json(&self) -> String {
@@ -266,13 +333,17 @@ impl WasmSim {
             surface_label: self.world.active_surface.label(),
             can_undo: !self.undo_stack.is_empty(),
             tick: self.world.tick,
+            deformed_nodes: self.world.deformed_nodes_local(),
+            struts: self.world.strut_telemetry(),
+            max_stress_ratio: self.world.flex.max_stress_ratio,
+            broken_struts: self.world.flex.broken_count,
+            permanently_bent: self.world.flex.permanently_bent,
             wheels: &self.world.wheels,
             tracks: &self.world.tracks,
         };
         serde_json::to_string(&snap).unwrap_or_default()
     }
 
-    /// Returns packed `[x, y, z, nx, ny, nz, surface_code]` vertices for an `(nx + 1) x (nz + 1)` grid.
     pub fn sample_terrain_grid(
         &self,
         x_min: f32,

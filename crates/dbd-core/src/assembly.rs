@@ -1,4 +1,5 @@
 use crate::blueprint::{Blueprint, MountKind};
+use crate::frame_flex::structural_rigidity_score;
 use crate::math::{Mat3, Quat, Vec3};
 use serde::{Deserialize, Serialize};
 
@@ -88,18 +89,13 @@ pub fn assemble_cuboids(parts: &[CuboidPart]) -> MassProperties {
 /// Armored Core / Pokemon 6-Axis Compromise Radar ("how screwed are you?" at a glance).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CompromiseRadar {
-    /// [0..1] Power-to-weight & driven wheel delivery
     pub punch: f32,
-    /// [0..1] Tire size, driven contacts, and track gap-bridging footprint
     pub climb: f32,
-    /// [0..1] Turn tightness / steering authority vs wheelbase & yaw inertia
     pub nimble: f32,
-    /// [0..1] Anti-rollover lateral & fore-aft tipping resistance
     pub planted: f32,
-    /// [0..1] Ground clearance & breakover height (directly trades off with `planted`!)
     pub clearance: f32,
-    /// [0..1] Mass momentum & smash heft (directly trades off with `punch` & `nimble`!)
     pub heft: f32,
+    pub structural_rigidity: f32,
     pub verdict: String,
     pub warnings: Vec<String>,
 }
@@ -125,7 +121,6 @@ pub struct AssemblySummary {
 pub fn analyze_blueprint(bp: &Blueprint) -> AssemblySummary {
     let mut cuboids = Vec::new();
 
-    // 1. Frame struts (steel hollow tubes modeled as oriented cuboids)
     for s in &bp.struts {
         if let (Some(pa), Some(pb)) = (bp.node_pos(s.a), bp.node_pos(s.b)) {
             let delta = pb - pa;
@@ -144,7 +139,6 @@ pub fn analyze_blueprint(bp: &Blueprint) -> AssemblySummary {
         }
     }
 
-    // Fallback minimal node mass if a blueprint has bare nodes with zero struts
     if cuboids.is_empty() {
         for n in &bp.nodes {
             cuboids.push(CuboidPart {
@@ -156,7 +150,6 @@ pub fn analyze_blueprint(bp: &Blueprint) -> AssemblySummary {
         }
     }
 
-    // 2. Rigidly mounted organs (Biostasis Cab, Motors, 200kg Scrap Weights)
     let mut motor_count = 0usize;
     for m in &bp.mounts {
         if let Some(np) = bp.node_pos(m.node_id) {
@@ -174,7 +167,6 @@ pub fn analyze_blueprint(bp: &Blueprint) -> AssemblySummary {
 
     let sprung = assemble_cuboids(&cuboids);
 
-    // 3. Unsprung wheels & contact footprint envelope
     let mut unsprung_mass = 0.0_f32;
     let mut min_x = f32::INFINITY;
     let mut max_x = f32::NEG_INFINITY;
@@ -193,17 +185,15 @@ pub fn analyze_blueprint(bp: &Blueprint) -> AssemblySummary {
             min_z = min_z.min(np.z);
             max_z = max_z.max(np.z);
 
-            // Estimated settled spring compression under average corner load
             let est_corner_n = ((sprung.total_mass * 9.81) / (bp.wheels.len().max(1) as f32)).max(0.0);
-            let squat = (est_corner_n / w.size.spring_k()).clamp(0.0, w.size.rest_travel_m() * 0.75);
-            // Ground y in chassis local space when wheel touches level ground:
+            let k_s = w.size.spring_k() * bp.tuning.spring_scale.max(0.35);
+            let squat = (est_corner_n / k_s).clamp(0.0, w.size.rest_travel_m() * 0.75);
             let ground_y_local = np.y - (w.size.rest_travel_m() - squat) - w.size.radius_m();
             avg_axle_ground_offset += ground_y_local;
             avg_radius += w.size.radius_m();
             wheel_count += 1;
         }
     }
-    // Include track belt mass in unsprung summary
     for t in &bp.tracks {
         unsprung_mass += 28.0 * (t.wheel_ids.len() as f32);
     }
@@ -224,7 +214,6 @@ pub fn analyze_blueprint(bp: &Blueprint) -> AssemblySummary {
     let wheelbase_m = if max_z > min_z { max_z - min_z } else { 0.0 };
     let com_height_above_ground = (sprung.center_of_mass.y - ground_y_local).max(0.20);
 
-    // Static front/rear load distribution along wheelbase (-Z is front, +Z is rear)
     let (front_pct, rear_pct) = if wheelbase_m > 0.15 {
         let rear_frac = ((sprung.center_of_mass.z - min_z) / wheelbase_m).clamp(0.0, 1.0);
         ((1.0 - rear_frac) * 100.0, rear_frac * 100.0)
@@ -238,7 +227,6 @@ pub fn analyze_blueprint(bp: &Blueprint) -> AssemblySummary {
         0.0
     };
 
-    // Under-body breakover clearance: measure lowest non-wheel-hub structural node & mounted organ bottom
     let wheel_nodes: Vec<u32> = bp.wheels.iter().map(|w| w.node_id).collect();
     let min_body_node_y = bp
         .nodes
@@ -261,7 +249,6 @@ pub fn analyze_blueprint(bp: &Blueprint) -> AssemblySummary {
         0.35
     };
 
-    // Count driven wheels (including wheels coupled via a shared TrackLoop!)
     let directly_driven: Vec<u32> = bp.chains.iter().map(|c| c.wheel_id).collect();
     let mut driven_wheel_count = 0usize;
     for w in &bp.wheels {
@@ -327,8 +314,8 @@ fn compute_compromise_radar(
 ) -> CompromiseRadar {
     let total_wheels = bp.wheels.len();
     let track_loops = bp.tracks.len();
+    let (rigidity, unbraced_heavy_leaves) = structural_rigidity_score(bp);
 
-    // 1. PUNCH: motor torque vs gross mass, gated by driven contact hookup
     let drive_hookup = if total_wheels > 0 && driven_wheels > 0 {
         (0.45 + 0.55 * (driven_wheels as f32 / total_wheels as f32)).clamp(0.0, 1.0)
     } else {
@@ -337,7 +324,6 @@ fn compute_compromise_radar(
     let ptw = (motor_count as f32 * 580.0) / gross_mass.max(250.0);
     let punch = (ptw * drive_hookup).clamp(0.04, 1.0);
 
-    // 2. CLIMB: tire radius + driven wheel share + shared track gap-bridging bonus
     let track_bonus = (track_loops as f32 * 0.24).min(0.48);
     let climb = if driven_wheels == 0 || total_wheels == 0 {
         0.06
@@ -348,31 +334,29 @@ fn compute_compromise_radar(
             .clamp(0.08, 1.0)
     };
 
-    // 3. NIMBLE: steered axle leverage or short-track tank pivot vs yaw inertia I_yy & long track scrub
     let i_yy = sprung.inertia_com.m[1][1].max(150.0);
     let inertia_factor = (750.0 / i_yy).clamp(0.18, 1.05);
     let steer_authority = if steered_wheels > 0 {
         0.85
     } else if track_loops >= 2 && driven_wheels >= 4 {
-        // Skid-steer tank: short wide tracks pivot snappy, super-long narrow tracks scrub
         let ratio = (track_width_m / wheelbase_m.max(0.8)).clamp(0.35, 1.2);
         0.58 * ratio
     } else {
         0.10
     };
     let nimble = (steer_authority * inertia_factor).clamp(0.06, 1.0);
-
-    // 4. PLANTED (Anti-Flip): tip angle normalized against 52 deg
     let planted = (tip_deg / 52.0).clamp(0.05, 1.0);
-
-    // 5. CLEARANCE (Anti-Belly): underbelly clearance normalized against 1.65 m
     let clearance = (clearance_m / 1.55).clamp(0.08, 1.0);
+    // Heft blends gross momentum with structural truss rigidity!
+    let mass_norm = ((gross_mass - 350.0) / 1200.0).clamp(0.12, 1.0);
+    let heft = (0.65 * mass_norm + 0.35 * rigidity).clamp(0.10, 1.0);
 
-    // 6. HEFT (Smash/Mass): gross mass normalized against 1550 kg
-    let heft = ((gross_mass - 350.0) / 1200.0).clamp(0.12, 1.0);
-
-    // Build blunt, funny "how screwed are you?" warnings & headline verdict
     let mut warnings = Vec::new();
+    if unbraced_heavy_leaves > 0 {
+        warnings.push(
+            "Unbraced cantilever beam holding heavy mass — add a triangle brace or it will sag & snap!".into(),
+        );
+    }
     if total_wheels < 3 {
         warnings.push("Under 3 wheels — this bicycle/unicycle will flop over at idle!".into());
     }
@@ -404,6 +388,8 @@ fn compute_compromise_radar(
         "BRICK ON THE BAY FLOOR — add some wheels!".into()
     } else if motor_count == 0 || driven_wheels == 0 {
         "DEAD DRIVETRAIN — wire a Chain from Motor to Wheels!".into()
+    } else if unbraced_heavy_leaves > 0 {
+        "UNBRACED DIVING-BOARD NOODLE — sags & glows red; pull a triangle brace!".into()
     } else if tip_deg < 24.0 {
         format!(
             "SKYSCRAPER DEATH-TRAP — huge clearance, tips at {:.0}°!",
@@ -417,10 +403,10 @@ fn compute_compromise_radar(
         "LOPSIDED SIDECAR FREAK — pulls hard to the heavy side!".into()
     } else if clearance_m < 0.38 && planted > 0.72 {
         "BELLY-SCRAPER KART — glued to corners, bangs its belly on curbs.".into()
-    } else if heft > 0.72 && track_loops >= 2 {
+    } else if heft > 0.70 && track_loops >= 2 {
         "HEAVY HALF-TRACK HAULER — planted tank rear, wide turn circle.".into()
     } else {
-        "BALANCED SCRAP BUGGY — snappy all-rounder, ready to send.".into()
+        "TRIANGULATED SCRAP BUGGY — snappy all-rounder, ready to send.".into()
     };
 
     CompromiseRadar {
@@ -430,6 +416,7 @@ fn compute_compromise_radar(
         planted,
         clearance,
         heft,
+        structural_rigidity: rigidity,
         verdict,
         warnings,
     }

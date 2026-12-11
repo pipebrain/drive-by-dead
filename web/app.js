@@ -26,14 +26,16 @@ const MODULE_LABELS = {
 
 const TOOL_HINTS = {
   move: 'DRAG NODE: Left-drag any gold node on X/Z (hold Shift while dragging to raise stilts or slam height!).',
-  extrude: 'PULL TUBE: Left-drag from any gold node to stretch & weld a new 0.25m steel frame strut (or connect two nodes).',
-  wheel: 'SPRING-WHEEL: Click any frame node to bolt on or cycle Small → Standard → Monster 16-gon wheels.',
-  track: 'TRACK BELT: Click Wheel 1, then click Wheel 2 on the same side to wrap (or unwrap) a shared Tank Track!',
+  extrude: 'PULL TUBE: Drag from any gold node to weld a 0.25m steel beam — triangulate glowing red cantilevers so they stop sagging!',
+  wheel: '3D WHEEL: Click any frame node to bolt on or cycle Small → Standard → Monster 3D cylinder-torus tires.',
+  suspension: 'SUSPENSION LINKAGE: Click any wheel to cycle COILOVER (cyan) → TRAILING ARM (orange anti-squat) → SOLID LIVE AXLE + ARB (red)!',
+  tire: '3D TIRE CARCASS: Click any wheel to toggle PNEUMATIC BALLOON (cushions curbs, high grip) ↔ SOLID SCRAP RIM (stiff, hammers frame stress)!',
+  track: 'TRACK BELT: Click Wheel 1, then Wheel 2 on the same side to wrap/unwrap a shared Tank Track!',
   cab: 'MOVE BIOSTASIS CAB: Click any frame node to relocate your sealed cockpit (roof stilts, nose cab-over, sidecar!).',
   motor: 'MOTOR: Click a frame node to bolt on (or remove) a scrap V-twin Motor block.',
-  weight: '200KG SLAB: Click a frame node to bolt on (or remove) a 200 kg ballast slab to shift your Center of Mass.',
+  weight: '200KG SLAB: Click a frame node to bolt on (or remove) a 200 kg ballast slab to shift CoM and test beam bending!',
   chain: 'DRIVE CHAIN: Click a green Motor block, then click any Wheel/Sprocket to wire power!',
-  steer: 'STEER ROD: Click any unwrapped Wheel to attach a Steering Tie-Rod (click again to invert for 4WS counter-steer, 3rd to remove).',
+  steer: 'STEER ROD: Click any unwrapped Wheel to attach a Steering Tie-Rod (2nd click inverts for 4WS counter-steer, 3rd removes).',
   delete: 'STRIP / CUT: Click a node once to strip its wheel/organ; click a bare node to cut it and its tubes.',
 };
 
@@ -44,7 +46,6 @@ async function boot() {
   const canvas = document.getElementById('glCanvas');
   const renderer = new Renderer(canvas, sim);
 
-  // UI Elements
   const btnModeToggle = document.getElementById('btnModeToggle');
   const btnCamera = document.getElementById('btnCamera');
   const btnEnterVR = document.getElementById('btnEnterVR');
@@ -70,9 +71,22 @@ async function boot() {
   const lblBioStatus = document.getElementById('lblBioStatus');
   const comfortVignette = document.getElementById('comfortVignette');
 
+  // Physics v1 Lab Controls
+  const selDiff = document.getElementById('selDiff');
+  const rngSpring = document.getElementById('rngSpring');
+  const valSpring = document.getElementById('valSpring');
+  const rngDamp = document.getElementById('rngDamp');
+  const valDamp = document.getElementById('valDamp');
+  const rngGrip = document.getElementById('rngGrip');
+  const valGrip = document.getElementById('valGrip');
+  const rngWeld = document.getElementById('rngWeld');
+  const valWeld = document.getElementById('valWeld');
+  const chkFlex = document.getElementById('chkFlex');
+  const chkFracture = document.getElementById('chkFracture');
+
   const uiState = {
-    mode: 'build',         // 'build' | 'drive'
-    camMode: 'orbit',      // 'orbit' | 'cab' | 'chase'
+    mode: 'build',
+    camMode: 'orbit',
     insideCab: false,
     tool: 'move',
     selectedNodeId: null,
@@ -84,11 +98,10 @@ async function boot() {
     steerVisual: 0,
   };
 
-  // Orbit / Cab look state
   const cam = {
     yaw: 0.62,
     pitch: 0.34,
-    dist: 6.2,
+    dist: 6.4,
     cabLookYaw: 0,
     cabLookPitch: -0.06,
     orbiting: false,
@@ -96,16 +109,53 @@ async function boot() {
     lastY: 0,
   };
 
-  // Active node drag state
   let activeDrag = null;
   let latestSnap = JSON.parse(sim.state_json());
   let lastProjMatrix = null;
   let lastEyePos = [0, 2, 5];
+  let lastTargetPos = [0, 1, 0];
 
-  // Keyboard driving state
+  function pushTuningToSim() {
+    valSpring.textContent = Number(rngSpring.value).toFixed(1) + '×';
+    valDamp.textContent = Number(rngDamp.value).toFixed(1) + '×';
+    valGrip.textContent = Number(rngGrip.value).toFixed(2) + '×';
+    valWeld.textContent = Number(rngWeld.value).toFixed(2) + '×';
+    sim.set_physics_tuning(
+      selDiff.value,
+      Number(rngSpring.value),
+      Number(rngDamp.value),
+      Number(rngGrip.value),
+      chkFlex.checked,
+      chkFracture.checked,
+      Number(rngWeld.value)
+    );
+    refreshSnapshot(true);
+  }
+
+  function syncLabInputsFromBlueprint(bp) {
+    const t = bp.tuning;
+    if (!t) return;
+    selDiff.value = t.diff === 'open' ? 'open' : (t.diff === 'locked' ? 'locked' : 'lsd');
+    rngSpring.value = t.spring_scale;
+    rngDamp.value = t.damping_scale;
+    rngGrip.value = t.grip_scale;
+    rngWeld.value = t.weld_toughness;
+    chkFlex.checked = t.frame_flex;
+    chkFracture.checked = t.allow_fracture;
+    valSpring.textContent = Number(t.spring_scale).toFixed(1) + '×';
+    valDamp.textContent = Number(t.damping_scale).toFixed(1) + '×';
+    valGrip.textContent = Number(t.grip_scale).toFixed(2) + '×';
+    valWeld.textContent = Number(t.weld_toughness).toFixed(2) + '×';
+  }
+
+  [selDiff, rngSpring, rngDamp, rngGrip, rngWeld, chkFlex, chkFracture].forEach((el) => {
+    el.addEventListener('input', pushTuningToSim);
+    el.addEventListener('change', pushTuningToSim);
+  });
+
   const keys = new Set();
   window.addEventListener('keydown', (e) => {
-    if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return;
+    if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
     const k = e.key.toLowerCase();
     keys.add(k);
 
@@ -129,8 +179,9 @@ async function boot() {
       if (sim.undo()) refreshSnapshot(true);
     } else if (uiState.mode === 'build') {
       const toolMap = {
-        '1': 'move', '2': 'extrude', '3': 'wheel', '4': 'track', '5': 'cab',
-        '6': 'motor', '7': 'weight', '8': 'chain', '9': 'steer', '0': 'delete', 'x': 'delete',
+        '1': 'move', '2': 'extrude', '3': 'wheel', 'f': 'suspension', 't': 'tire',
+        '4': 'track', '5': 'cab', '6': 'motor', '7': 'weight', '8': 'chain',
+        '9': 'steer', '0': 'delete', 'x': 'delete',
       };
       if (toolMap[k]) selectTool(toolMap[k]);
     }
@@ -159,7 +210,6 @@ async function boot() {
       builderBar.classList.add('hidden');
       btnModeToggle.textContent = 'BACK TO WORKBENCH ⏎';
       btnModeToggle.classList.add('driving');
-      // Default to 1st-person Sealed Biostasis Cab when dropping out of the bay!
       if (uiState.camMode === 'orbit') {
         uiState.camMode = 'cab';
         cam.cabLookYaw = 0;
@@ -200,7 +250,7 @@ async function boot() {
   function doQuicksave() {
     try {
       sim.quicksave();
-      flashBanner('QUICKSAVED RIG & POSE!', false);
+      flashBanner('QUICKSAVED RIG, FRAME STATE & POSE!', false);
     } catch (err) {
       flashBanner('Quicksave failed: ' + err, true);
     }
@@ -230,7 +280,7 @@ async function boot() {
     verdictBanner.textContent = msg;
     verdictBanner.classList.toggle('danger', !!isErr);
     clearTimeout(flashTimer);
-    flashTimer = setTimeout(() => updateHudFromSnapshot(latestSnap, true), 1800);
+    flashTimer = setTimeout(() => updateHudFromSnapshot(latestSnap, true), 2000);
   }
 
   btnModeToggle.addEventListener('click', toggleBuildDrive);
@@ -249,7 +299,9 @@ async function boot() {
   document.querySelectorAll('[data-preset]').forEach((btn) => {
     btn.addEventListener('click', () => {
       sim.load_preset(btn.dataset.preset);
-      chkSymmetry.checked = JSON.parse(sim.state_json()).blueprint.symmetry_x;
+      const snap = JSON.parse(sim.state_json());
+      chkSymmetry.checked = snap.blueprint.symmetry_x;
+      syncLabInputsFromBlueprint(snap.blueprint);
       refreshSnapshot(true);
     });
   });
@@ -269,13 +321,12 @@ async function boot() {
         sim.import_blueprint_json(raw);
       }
       refreshSnapshot(true);
+      syncLabInputsFromBlueprint(latestSnap.blueprint);
       flashBanner('IMPORTED PORTABLE JSON!', false);
     } catch (err) {
       flashBanner('Invalid JSON: ' + err, true);
     }
   });
-
-  // --- 3D Projection & Ray Picking for Effortless Frame + Wheel Editing ---
 
   function projectWorldToPixel(worldPt) {
     if (!lastProjMatrix) return null;
@@ -286,21 +337,31 @@ async function boot() {
     const cz = m[2] * x + m[6] * y + m[10] * z + m[14];
     const cw = m[3] * x + m[7] * y + m[11] * z + m[15];
     if (cw <= 0.05) return null;
-    const ndcX = cx / cw;
-    const ndcY = cy / cw;
     const rect = canvas.getBoundingClientRect();
     return {
-      px: (ndcX * 0.5 + 0.5) * rect.width,
-      py: (-ndcY * 0.5 + 0.5) * rect.height,
+      px: ((cx / cw) * 0.5 + 0.5) * rect.width,
+      py: (-(cy / cw) * 0.5 + 0.5) * rect.height,
       depth: cz / cw,
     };
   }
 
+  function deformedNodePosMap(snap) {
+    const map = new Map();
+    if (snap.deformed_nodes) {
+      for (const [id, pos] of snap.deformed_nodes) map.set(id, pos);
+    } else {
+      for (const n of snap.blueprint.nodes) map.set(n.id, n.pos);
+    }
+    return map;
+  }
+
   function pickNearestNode(px, py, maxDistPx = 28) {
+    const dmap = deformedNodePosMap(latestSnap);
     let best = null;
     let bestScore = Infinity;
     for (const n of latestSnap.blueprint.nodes) {
-      const wp = chassisToWorld(latestSnap, n.pos);
+      const lp = dmap.get(n.id) || n.pos;
+      const wp = chassisToWorld(latestSnap, lp);
       const pr = projectWorldToPixel(wp);
       if (!pr) continue;
       const d = Math.hypot(pr.px - px, pr.py - py);
@@ -312,7 +373,7 @@ async function boot() {
     return best;
   }
 
-  function pickNearestWheel(px, py, maxDistPx = 36) {
+  function pickNearestWheel(px, py, maxDistPx = 38) {
     let best = null;
     let bestD = Infinity;
     const wheelTelem = new Map(latestSnap.wheels.map((wt) => [wt.wheel_id, wt]));
@@ -333,7 +394,7 @@ async function boot() {
   function pickNearestMotor(px, py, maxDistPx = 34) {
     let best = null;
     let bestD = Infinity;
-    const nodeMap = new Map(latestSnap.blueprint.nodes.map((n) => [n.id, n.pos]));
+    const nodeMap = deformedNodePosMap(latestSnap);
     for (const m of latestSnap.blueprint.mounts) {
       if (m.kind !== 'motor') continue;
       const np = nodeMap.get(m.node_id);
@@ -350,16 +411,13 @@ async function boot() {
     return best;
   }
 
-  // Unproject screen pixel into world ray from `lastEyePos`
   function screenRay(px, py) {
     const rect = canvas.getBoundingClientRect();
     const nx = (px / rect.width) * 2 - 1;
     const ny = 1 - (py / rect.height) * 2;
     const aspect = rect.width / Math.max(1, rect.height);
-    const fov = (64 * Math.PI) / 180;
-    const tanHalf = Math.tan(fov * 0.5);
+    const tanHalf = Math.tan(((64 * Math.PI) / 180) * 0.5);
 
-    // Build camera basis directly from current `lastEyePos` & `lastTargetPos`
     const f = normalize3([
       lastTargetPos[0] - lastEyePos[0],
       lastTargetPos[1] - lastEyePos[1],
@@ -367,11 +425,14 @@ async function boot() {
     ]);
     const r = normalize3(cross3(f, [0, 1, 0]));
     const u = cross3(r, f);
-
-    const rx = f[0] + r[0] * nx * aspect * tanHalf + u[0] * ny * tanHalf;
-    const ry = f[1] + r[1] * nx * aspect * tanHalf + u[1] * ny * tanHalf;
-    const rz = f[2] + r[2] * nx * aspect * tanHalf + u[2] * ny * tanHalf;
-    return { origin: lastEyePos, dir: normalize3([rx, ry, rz]) };
+    return {
+      origin: lastEyePos,
+      dir: normalize3([
+        f[0] + r[0] * nx * aspect * tanHalf + u[0] * ny * tanHalf,
+        f[1] + r[1] * nx * aspect * tanHalf + u[1] * ny * tanHalf,
+        f[2] + r[2] * nx * aspect * tanHalf + u[2] * ny * tanHalf,
+      ]),
+    };
   }
 
   function worldToChassisLocal(snap, worldPt) {
@@ -390,31 +451,17 @@ async function boot() {
   function dragWorldPoint(px, py, anchorWorld, verticalMode) {
     const ray = screenRay(px, py);
     if (!verticalMode) {
-      // Intersect horizontal plane Y = anchorWorld[1]
       if (Math.abs(ray.dir[1]) < 1e-3) return anchorWorld;
       const t = (anchorWorld[1] - ray.origin[1]) / ray.dir[1];
       if (t <= 0.1 || t > 40) return anchorWorld;
-      return [
-        ray.origin[0] + ray.dir[0] * t,
-        anchorWorld[1],
-        ray.origin[2] + ray.dir[2] * t,
-      ];
+      return [ray.origin[0] + ray.dir[0] * t, anchorWorld[1], ray.origin[2] + ray.dir[2] * t];
     } else {
-      // Intersect vertical camera-facing plane passing through `anchorWorld`
-      const n = normalize3([
-        lastEyePos[0] - anchorWorld[0],
-        0,
-        lastEyePos[2] - anchorWorld[2],
-      ]);
+      const n = normalize3([lastEyePos[0] - anchorWorld[0], 0, lastEyePos[2] - anchorWorld[2]]);
       const denom = ray.dir[0] * n[0] + ray.dir[2] * n[2];
       if (Math.abs(denom) < 1e-3) return anchorWorld;
       const t = ((anchorWorld[0] - ray.origin[0]) * n[0] + (anchorWorld[2] - ray.origin[2]) * n[2]) / denom;
       if (t <= 0.1 || t > 40) return anchorWorld;
-      return [
-        anchorWorld[0],
-        (ray.origin[1] + ray.dir[1] * t),
-        anchorWorld[2],
-      ];
+      return [anchorWorld[0], ray.origin[1] + ray.dir[1] * t, anchorWorld[2]];
     }
   }
 
@@ -425,7 +472,6 @@ async function boot() {
     const px = e.clientX - rect.left;
     const py = e.clientY - rect.top;
 
-    // Right-click / Middle-click / Alt+click always orbits or looks around
     if (e.button === 2 || e.button === 1 || e.altKey || uiState.mode === 'drive') {
       cam.orbiting = true;
       cam.lastX = e.clientX;
@@ -434,43 +480,55 @@ async function boot() {
       return;
     }
 
-    // Build-mode left-click tool actions
     const hitNode = pickNearestNode(px, py);
     const hitWheel = pickNearestWheel(px, py);
     const hitMotor = pickNearestMotor(px, py);
 
-    if (uiState.tool === 'move') {
-      if (hitNode) {
-        sim.begin_drag_snapshot();
-        activeDrag = {
-          kind: 'move',
-          nodeId: hitNode.node.id,
-          startLocal: [...hitNode.node.pos],
-          anchorWorld: [...hitNode.worldPos],
-          dragSnap: latestSnap,
-        };
-        uiState.selectedNodeId = hitNode.node.id;
-        canvas.setPointerCapture(e.pointerId);
-        return;
-      }
-    } else if (uiState.tool === 'extrude') {
-      if (hitNode) {
-        activeDrag = {
-          kind: 'extrude',
-          fromNodeId: hitNode.node.id,
-          fromLocal: [...hitNode.node.pos],
-          anchorWorld: [...hitNode.worldPos],
-          targetLocal: [...hitNode.node.pos],
-        };
-        uiState.selectedNodeId = hitNode.node.id;
-        canvas.setPointerCapture(e.pointerId);
-        return;
-      }
+    if (uiState.tool === 'move' && hitNode) {
+      sim.begin_drag_snapshot();
+      activeDrag = {
+        kind: 'move',
+        nodeId: hitNode.node.id,
+        anchorWorld: [...hitNode.worldPos],
+        dragSnap: latestSnap,
+      };
+      uiState.selectedNodeId = hitNode.node.id;
+      canvas.setPointerCapture(e.pointerId);
+      return;
+    } else if (uiState.tool === 'extrude' && hitNode) {
+      activeDrag = {
+        kind: 'extrude',
+        fromNodeId: hitNode.node.id,
+        fromLocal: [...hitNode.node.pos],
+        anchorWorld: [...hitNode.worldPos],
+        targetLocal: [...hitNode.node.pos],
+      };
+      uiState.selectedNodeId = hitNode.node.id;
+      canvas.setPointerCapture(e.pointerId);
+      return;
     } else if (uiState.tool === 'wheel') {
       const nid = hitNode ? hitNode.node.id : (hitWheel ? hitWheel.node_id : null);
       if (nid != null) {
         sim.place_wheel(nid, 'cycle');
         refreshSnapshot(true);
+        return;
+      }
+    } else if (uiState.tool === 'suspension') {
+      const w = hitWheel || (hitNode && latestSnap.blueprint.wheels.find((wh) => wh.node_id === hitNode.node.id));
+      if (w) {
+        sim.cycle_suspension(w.id);
+        refreshSnapshot(true);
+        const updated = latestSnap.blueprint.wheels.find((wh) => wh.id === w.id);
+        flashBanner(`SUSPENSION → ${(updated?.suspension || 'coilover').toUpperCase().replace('_', ' ')}`, false);
+        return;
+      }
+    } else if (uiState.tool === 'tire') {
+      const w = hitWheel || (hitNode && latestSnap.blueprint.wheels.find((wh) => wh.node_id === hitNode.node.id));
+      if (w) {
+        sim.cycle_tire(w.id);
+        refreshSnapshot(true);
+        const updated = latestSnap.blueprint.wheels.find((wh) => wh.id === w.id);
+        flashBanner(`3D TIRE → ${(updated?.tire || 'pneumatic').toUpperCase()}`, false);
         return;
       }
     } else if (uiState.tool === 'track') {
@@ -486,24 +544,18 @@ async function boot() {
         }
         return;
       }
-    } else if (uiState.tool === 'cab') {
-      if (hitNode) {
-        sim.place_mount(hitNode.node.id, 'cab');
-        refreshSnapshot(true);
-        return;
-      }
-    } else if (uiState.tool === 'motor') {
-      if (hitNode) {
-        sim.place_mount(hitNode.node.id, 'motor');
-        refreshSnapshot(true);
-        return;
-      }
-    } else if (uiState.tool === 'weight') {
-      if (hitNode) {
-        sim.place_mount(hitNode.node.id, 'weight');
-        refreshSnapshot(true);
-        return;
-      }
+    } else if (uiState.tool === 'cab' && hitNode) {
+      sim.place_mount(hitNode.node.id, 'cab');
+      refreshSnapshot(true);
+      return;
+    } else if (uiState.tool === 'motor' && hitNode) {
+      sim.place_mount(hitNode.node.id, 'motor');
+      refreshSnapshot(true);
+      return;
+    } else if (uiState.tool === 'weight' && hitNode) {
+      sim.place_mount(hitNode.node.id, 'weight');
+      refreshSnapshot(true);
+      return;
     } else if (uiState.tool === 'chain') {
       const m = hitMotor || (hitNode && latestSnap.blueprint.mounts.find((mt) => mt.node_id === hitNode.node.id && mt.kind === 'motor'));
       const w = hitWheel || (hitNode && latestSnap.blueprint.wheels.find((wh) => wh.node_id === hitNode.node.id));
@@ -513,8 +565,7 @@ async function boot() {
         return;
       }
       if (w) {
-        const motorId = uiState.pendingMotorId
-          ?? latestSnap.blueprint.mounts.find((mt) => mt.kind === 'motor')?.id;
+        const motorId = uiState.pendingMotorId ?? latestSnap.blueprint.mounts.find((mt) => mt.kind === 'motor')?.id;
         if (motorId != null) {
           sim.toggle_chain(motorId, w.id);
           uiState.pendingMotorId = null;
@@ -535,15 +586,12 @@ async function boot() {
         }
         return;
       }
-    } else if (uiState.tool === 'delete') {
-      if (hitNode) {
-        sim.delete_at_node(hitNode.node.id);
-        refreshSnapshot(true);
-        return;
-      }
+    } else if (uiState.tool === 'delete' && hitNode) {
+      sim.delete_at_node(hitNode.node.id);
+      refreshSnapshot(true);
+      return;
     }
 
-    // Dragging empty background orbits the camera smoothly!
     cam.orbiting = true;
     cam.lastX = e.clientX;
     cam.lastY = e.clientY;
@@ -569,13 +617,9 @@ async function boot() {
         } else {
           activeDrag.snapToNodeId = null;
           const wp = dragWorldPoint(px, py, activeDrag.anchorWorld, e.shiftKey);
-          const lp = worldToChassisLocal(latestSnap, wp).map((v) => Math.round(v / 0.25) * 0.25);
-          activeDrag.targetLocal = lp;
+          activeDrag.targetLocal = worldToChassisLocal(latestSnap, wp).map((v) => Math.round(v / 0.25) * 0.25);
         }
-        uiState.previewExtrude = {
-          fromPos: activeDrag.fromLocal,
-          toPos: activeDrag.targetLocal,
-        };
+        uiState.previewExtrude = { fromPos: activeDrag.fromLocal, toPos: activeDrag.targetLocal };
       }
       return;
     }
@@ -634,16 +678,13 @@ async function boot() {
     cam.dist = clamp(cam.dist + e.deltaY * 0.005, 2.5, 16.0);
   }, { passive: false });
 
-  // --- Armored Core / Pokemon 6-Axis Compromise Radar Drawing & Cockpit Slot Swapper ---
-
   function drawRadarHex(radar) {
     const w = radarCanvas.width, h = radarCanvas.height;
     radarCtx.clearRect(0, 0, w, h);
-    const cx = w * 0.5, cy = h * 0.52, R = 64;
+    const cx = w * 0.5, cy = h * 0.52, R = 62;
     const labels = ['PUNCH', 'CLIMB', 'NIMBLE', 'PLANTED', 'CLEAR', 'HEFT'];
     const vals = [radar.punch, radar.climb, radar.nimble, radar.planted, radar.clearance, radar.heft];
 
-    // Concentric hex rings
     for (const ring of [0.33, 0.66, 1.0]) {
       radarCtx.strokeStyle = ring === 1.0 ? '#4b5563' : '#262b38';
       radarCtx.lineWidth = 1;
@@ -658,7 +699,6 @@ async function boot() {
       radarCtx.stroke();
     }
 
-    // Spokes & labels
     radarCtx.font = 'bold 10px monospace';
     radarCtx.textAlign = 'center';
     for (let i = 0; i < 6; i++) {
@@ -668,17 +708,13 @@ async function boot() {
       radarCtx.moveTo(cx, cy);
       radarCtx.lineTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R);
       radarCtx.stroke();
-
-      const lx = cx + Math.cos(a) * (R + 21);
-      const ly = cy + Math.sin(a) * (R + 14) + 3;
       radarCtx.fillStyle = vals[i] < 0.28 ? '#f87171' : '#d1d5db';
-      radarCtx.fillText(labels[i], lx, ly);
+      radarCtx.fillText(labels[i], cx + Math.cos(a) * (R + 21), cy + Math.sin(a) * (R + 14) + 3);
     }
 
-    // Filled Compromise Polygon
-    const lowStability = radar.planted < 0.35;
-    radarCtx.fillStyle = lowStability ? 'rgba(239, 68, 68, 0.34)' : 'rgba(250, 204, 21, 0.30)';
-    radarCtx.strokeStyle = lowStability ? '#ef4444' : '#facc15';
+    const risky = radar.planted < 0.35 || (radar.structural_rigidity || 1) < 0.42;
+    radarCtx.fillStyle = risky ? 'rgba(239, 68, 68, 0.34)' : 'rgba(250, 204, 21, 0.30)';
+    radarCtx.strokeStyle = risky ? '#ef4444' : '#facc15';
     radarCtx.lineWidth = 2.2;
     radarCtx.beginPath();
     for (let i = 0; i < 6; i++) {
@@ -721,20 +757,23 @@ async function boot() {
     const s = snap.summary;
     lblSpeed.textContent = Math.round(snap.speed_mps * 3.6);
     lblSurface.textContent = snap.surface_label;
-    lblAttitude.textContent = `ROLL ${Math.round(snap.roll_deg)}° · PITCH ${Math.round(snap.pitch_deg)}°`;
+    const stressPct = Math.round((snap.max_stress_ratio || 0) * 100);
+    lblAttitude.textContent = `ROLL ${Math.round(snap.roll_deg)}° · STRESS ${stressPct}%`;
 
-    if (snap.rolled_over) {
+    if (snap.broken_struts > 0) {
+      lblBioStatus.textContent = `WELD SNAPPED (${snap.broken_struts}) — R=QUICKLOAD!`;
+      lblBioStatus.className = 'bio-crit';
+    } else if (snap.rolled_over) {
       lblBioStatus.textContent = 'POD INVERTED — PRESS R TO QUICKLOAD!';
       lblBioStatus.className = 'bio-crit';
-    } else if (snap.impact_g > 2.4 || Math.abs(snap.roll_deg) > s.static_tip_angle_deg * 0.78) {
-      lblBioStatus.textContent = `BIOSTASIS SHOCK ${snap.impact_g.toFixed(1)}G`;
+    } else if (snap.permanently_bent || stressPct > 75 || snap.impact_g > 2.4) {
+      lblBioStatus.textContent = snap.permanently_bent ? 'FRAME BENT (PLASTIC YIELD!)' : `HIGH BEAM STRESS ${stressPct}%`;
       lblBioStatus.className = 'bio-warn';
     } else {
       lblBioStatus.textContent = 'BIOSTASIS NOMINAL';
       lblBioStatus.className = 'bio-ok';
     }
 
-    // Peripheral comfort vignette in 1st-person Sealed Cab during violent roll rates or rollover!
     if (uiState.camMode === 'cab') {
       const vig = snap.rolled_over ? 0.55 : clamp((Math.abs(snap.roll_deg) - 24) / 50, 0, 0.5);
       comfortVignette.style.opacity = vig.toFixed(2);
@@ -744,15 +783,15 @@ async function boot() {
 
     if (updateStructuralDom) {
       verdictBanner.textContent = `${snap.blueprint.name.toUpperCase()} — ${s.radar.verdict}`;
-      verdictBanner.classList.toggle('danger', s.radar.warnings.length > 0 && s.static_tip_angle_deg < 26);
+      verdictBanner.classList.toggle('danger', s.radar.warnings.length > 0 && (s.static_tip_angle_deg < 26 || (s.radar.structural_rigidity || 1) < 0.45));
       btnUndo.disabled = !snap.can_undo;
       drawRadarHex(s.radar);
 
       statsReadout.innerHTML = [
         `<span>Mass: <b>${Math.round(s.gross_mass)} kg</b></span>`,
         `<span>Tip Angle: <b>${Math.round(s.static_tip_angle_deg)}°</b></span>`,
-        `<span>Stance: <b>${s.track_width_m.toFixed(2)} m</b></span>`,
-        `<span>Wheelbase: <b>${s.wheelbase_m.toFixed(2)} m</b></span>`,
+        `<span>Peak Stress: <b>${stressPct}%</b></span>`,
+        `<span>Rigidity: <b>${Math.round((s.radar.structural_rigidity || 0.5) * 100)}%</b></span>`,
         `<span>Clearance: <b>${s.clearance_m.toFixed(2)} m</b></span>`,
         `<span>Axle Split: <b>${Math.round(s.static_front_load_pct)}/${Math.round(s.static_rear_load_pct)}%</b></span>`,
       ].join('');
@@ -766,12 +805,11 @@ async function boot() {
     latestSnap = JSON.parse(sim.state_json());
     updateHudFromSnapshot(latestSnap, updateDom);
   }
+  syncLabInputsFromBlueprint(latestSnap.blueprint);
   refreshSnapshot(true);
 
-  // --- Meta Quest 3 WebXR (`immersive-vr`) Support ---
   let xrSession = null;
   let xrRefSpace = null;
-
   if (navigator.xr && navigator.xr.isSessionSupported) {
     navigator.xr.isSessionSupported('immersive-vr').then((supported) => {
       if (supported) btnEnterVR.hidden = false;
@@ -785,24 +823,15 @@ async function boot() {
       return;
     }
     try {
-      const session = await navigator.xr.requestSession('immersive-vr', {
-        optionalFeatures: ['local-floor'],
-      });
+      const session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] });
       xrSession = session;
       btnEnterVR.textContent = 'EXIT VR';
       await renderer.gl.makeXRCompatible();
-      session.updateRenderState({
-        baseLayer: new XRWebGLLayer(session, renderer.gl),
-      });
-      // Request 90 Hz default on Quest 3 if exposed
-      if (session.supportedFrameRates && session.updateTargetFrameRate) {
-        if (session.supportedFrameRates.includes(90)) {
-          session.updateTargetFrameRate(90).catch(() => {});
-        }
+      session.updateRenderState({ baseLayer: new XRWebGLLayer(session, renderer.gl) });
+      if (session.supportedFrameRates?.includes(90) && session.updateTargetFrameRate) {
+        session.updateTargetFrameRate(90).catch(() => {});
       }
-      xrRefSpace = await session.requestReferenceSpace('local').catch(() =>
-        session.requestReferenceSpace('viewer')
-      );
+      xrRefSpace = await session.requestReferenceSpace('local').catch(() => session.requestReferenceSpace('viewer'));
       session.addEventListener('end', () => {
         xrSession = null;
         xrRefSpace = null;
@@ -811,7 +840,7 @@ async function boot() {
       });
       session.requestAnimationFrame(xrLoop);
     } catch (err) {
-      flashBanner('WebXR start failed (use --https on Quest LAN): ' + err.message, true);
+      flashBanner('WebXR start failed: ' + err.message, true);
     }
   });
 
@@ -822,7 +851,6 @@ async function boot() {
               - ((keys.has('a') || keys.has('arrowleft')) ? 1 : 0);
     let handbrake = keys.has(' ');
 
-    // Standard HTML5 Gamepad + Quest Touch WebXR Controllers
     if (xrInputSources) {
       for (const src of xrInputSources) {
         const gp = src.gamepad;
@@ -855,7 +883,6 @@ async function boot() {
 
   let lastTime = performance.now();
   let accum = 0;
-  let lastTargetPos = [0, 1, 0];
 
   function stepSimulation(now, xrInputs) {
     const dt = Math.min(0.05, (now - lastTime) / 1000);
@@ -865,10 +892,11 @@ async function boot() {
     const ticks = Math.floor(accum / fixedDt);
     if (ticks > 0) {
       accum -= ticks * fixedDt;
-      const ctrl = uiState.mode === 'drive'
+      const isDriving = uiState.mode === 'drive';
+      const ctrl = isDriving
         ? readDriveControls(xrInputs)
         : { throttle: 0, brake: 0, steer: 0, handbrake: false };
-      sim.step_ticks(ticks, ctrl.throttle, ctrl.brake, ctrl.steer, ctrl.handbrake);
+      sim.step_ticks(ticks, ctrl.throttle, ctrl.brake, ctrl.steer, ctrl.handbrake, isDriving);
       refreshSnapshot(false);
     }
   }
@@ -894,30 +922,22 @@ async function boot() {
     uiState.insideCab = uiState.camMode === 'cab';
     renderer.updateDynamicScene(latestSnap, uiState);
 
-    const aspect = w / Math.max(1, h);
-    const proj = mat4Perspective((64 * Math.PI) / 180, aspect, 0.08, 180.0);
+    const proj = mat4Perspective((64 * Math.PI) / 180, w / Math.max(1, h), 0.08, 180.0);
 
     let eye, target, up = [0, 1, 0];
     if (uiState.camMode === 'cab') {
-      // Ride inside the movable Sealed Biostasis Cockpit!
       eye = chassisToWorld(latestSnap, latestSnap.cab_eye_local);
       const cy = Math.cos(cam.cabLookYaw), sy = Math.sin(cam.cabLookYaw);
       const cp = Math.cos(cam.cabLookPitch), sp = Math.sin(cam.cabLookPitch);
-      const localLookDir = [-sy * cp, sp, -cy * cp];
-      const worldDir = quatRotate(latestSnap.rot, localLookDir);
+      const worldDir = quatRotate(latestSnap.rot, [-sy * cp, sp, -cy * cp]);
       target = [eye[0] + worldDir[0], eye[1] + worldDir[1], eye[2] + worldDir[2]];
       up = quatRotate(latestSnap.rot, [0, 1, 0]);
     } else if (uiState.camMode === 'chase') {
       const fwd = quatRotate(latestSnap.rot, [0, 0, -1]);
       const flatF = normalize3([fwd[0], 0, fwd[2]]);
       target = [latestSnap.pos[0], latestSnap.pos[1] + 0.7, latestSnap.pos[2]];
-      eye = [
-        target[0] - flatF[0] * 6.5,
-        target[1] + 2.6,
-        target[2] - flatF[2] * 6.5,
-      ];
+      eye = [target[0] - flatF[0] * 6.5, target[1] + 2.6, target[2] - flatF[2] * 6.5];
     } else {
-      // Workbench Orbit around the Service Bay rig
       target = [latestSnap.pos[0], Math.max(0.85, latestSnap.pos[1]), latestSnap.pos[2]];
       eye = [
         target[0] + Math.sin(cam.yaw) * Math.cos(cam.pitch) * cam.dist,
@@ -928,8 +948,7 @@ async function boot() {
 
     lastEyePos = eye;
     lastTargetPos = target;
-    const view = mat4LookAt(eye, target, up);
-    lastProjMatrix = mat4Mul(proj, view);
+    lastProjMatrix = mat4Mul(proj, mat4LookAt(eye, target, up));
     renderer.renderView(lastProjMatrix, eye, { x: 0, y: 0, width: w, height: h });
 
     requestAnimationFrame(desktopLoop);
@@ -953,17 +972,12 @@ async function boot() {
     gl.clearColor(0.11, 0.13, 0.18, 1.0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-    // Anchor WebXR seated head origin to the movable Sealed Biostasis Cab eye datum!
     const seatWorld = chassisToWorld(latestSnap, latestSnap.cab_eye_local);
     for (const view of pose.views) {
       const vp = glLayer.getViewport(view);
       const hp = view.transform.position;
       const headOffset = quatRotate(latestSnap.rot, [hp.x, hp.y, hp.z]);
-      const eyeWorld = [
-        seatWorld[0] + headOffset[0],
-        seatWorld[1] + headOffset[1],
-        seatWorld[2] + headOffset[2],
-      ];
+      const eyeWorld = [seatWorld[0] + headOffset[0], seatWorld[1] + headOffset[1], seatWorld[2] + headOffset[2]];
       const hq = view.transform.orientation;
       const combinedRot = [
         latestSnap.rot[3] * hq.x + latestSnap.rot[0] * hq.w + latestSnap.rot[1] * hq.z - latestSnap.rot[2] * hq.y,
@@ -973,13 +987,8 @@ async function boot() {
       ];
       const fwd = quatRotate(combinedRot, [0, 0, -1]);
       const up = quatRotate(combinedRot, [0, 1, 0]);
-      const viewMat = mat4LookAt(
-        eyeWorld,
-        [eyeWorld[0] + fwd[0], eyeWorld[1] + fwd[1], eyeWorld[2] + fwd[2]],
-        up
-      );
-      const vpMat = mat4Mul(view.projectionMatrix, viewMat);
-      renderer.renderView(vpMat, eyeWorld, vp);
+      const viewMat = mat4LookAt(eyeWorld, [eyeWorld[0] + fwd[0], eyeWorld[1] + fwd[1], eyeWorld[2] + fwd[2]], up);
+      renderer.renderView(mat4Mul(view.projectionMatrix, viewMat), eyeWorld, vp);
     }
   }
 
@@ -991,11 +1000,7 @@ function clamp(v, lo, hi) {
 }
 
 function cross3(a, b) {
-  return [
-    a[1] * b[2] - a[2] * b[1],
-    a[2] * b[0] - a[0] * b[2],
-    a[0] * b[1] - a[1] * b[0],
-  ];
+  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 }
 
 function normalize3(v) {

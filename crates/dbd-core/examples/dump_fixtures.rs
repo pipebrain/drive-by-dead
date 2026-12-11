@@ -12,6 +12,7 @@ fn main() {
         ("half_track.json", Blueprint::preset_half_track()),
         ("doom_dozer.json", Blueprint::preset_doom_dozer()),
         ("sidecar_weirdo.json", Blueprint::preset_sidecar_weirdo()),
+        ("cantilever_noodle.json", Blueprint::preset_cantilever_noodle()),
     ];
 
     for (filename, bp) in presets {
@@ -21,5 +22,5 @@ fn main() {
         assert_eq!(bp, parsed);
         fs::write(out_dir.join(filename), json + "\n").expect("write fixture");
     }
-    println!("Wrote 5 validated portable JSON vehicle fixtures to {}", out_dir.display());
+    println!("Wrote 6 validated portable JSON vehicle fixtures to {}", out_dir.display());
 }
