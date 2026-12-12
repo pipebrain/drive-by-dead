@@ -701,11 +701,11 @@ async function boot() {
   }
 
   let flashTimer = null;
-  function flashBanner(msg, isErr) {
+  function flashBanner(msg, isErr, holdMs = 2200) {
     verdictBanner.textContent = msg;
     verdictBanner.classList.toggle('danger', !!isErr);
     clearTimeout(flashTimer);
-    flashTimer = setTimeout(() => updateHudFromSnapshot(latestSnap, true), 2200);
+    flashTimer = setTimeout(() => updateHudFromSnapshot(latestSnap, true), holdMs);
   }
 
   btnModeToggle.addEventListener('click', toggleBuildDrive);
@@ -1805,37 +1805,80 @@ async function boot() {
 
   let xrSession = null;
   let xrRefSpace = null;
-  if (navigator.xr && navigator.xr.isSessionSupported) {
-    navigator.xr.isSessionSupported('immersive-vr').then((supported) => {
-      if (supported) btnEnterVR.hidden = false;
-    }).catch(() => {});
+  let xrStarting = false;
+  // Why VR can't start here, or '' when it can. The button stays visible either way so the reason can be read.
+  let xrBlockedReason = 'Still checking for a headset. Try again in a moment.';
+
+  function updateVrButton() {
+    btnEnterVR.hidden = false;
+    btnEnterVR.classList.toggle('unavailable', !!xrBlockedReason);
+    btnEnterVR.textContent = xrSession ? 'EXIT VR' : (xrBlockedReason ? 'VR NOT AVAILABLE — WHY?' : 'ENTER QUEST VR');
   }
 
+  async function checkVrSupport() {
+    if (!window.isSecureContext) {
+      xrBlockedReason = 'VR needs an https:// address. This page was opened without one.';
+    } else if (!navigator.xr) {
+      xrBlockedReason = 'This browser has no VR support. Open this page in the Meta Quest Browser on the headset.';
+    } else {
+      try {
+        xrBlockedReason = (await navigator.xr.isSessionSupported('immersive-vr'))
+          ? ''
+          : 'This browser found no VR headset. Open this page in the Meta Quest Browser on the headset.';
+      } catch (err) {
+        xrBlockedReason = `The browser blocked VR on this page (${err.name}: ${err.message}).`;
+      }
+    }
+    updateVrButton();
+  }
+  updateVrButton();
+  checkVrSupport();
+  navigator.xr?.addEventListener?.('devicechange', checkVrSupport);
+
   btnEnterVR.addEventListener('click', async () => {
-    if (!navigator.xr) return;
     if (xrSession) {
       await xrSession.end();
       return;
     }
+    if (xrStarting) return;
+    if (xrBlockedReason) {
+      flashBanner(xrBlockedReason, true, 12000);
+      return;
+    }
+    xrStarting = true;
+    let session = null;
+    let step = 'asking the headset for a VR session';
     try {
-      const session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] });
-      xrSession = session;
-      btnEnterVR.textContent = 'EXIT VR';
+      session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] });
+      session.addEventListener('end', () => {
+        if (xrSession !== session) return;
+        xrSession = null;
+        xrRefSpace = null;
+        updateVrButton();
+        startDesktopLoop();
+      });
+      step = 'sharing the graphics context with the headset';
       await renderer.gl.makeXRCompatible();
+      step = 'creating the headset display layer';
       session.updateRenderState({ baseLayer: new XRWebGLLayer(session, renderer.gl) });
       if (session.supportedFrameRates?.includes(90) && session.updateTargetFrameRate) {
         session.updateTargetFrameRate(90).catch(() => {});
       }
+      step = 'setting up head tracking';
       xrRefSpace = await session.requestReferenceSpace('local').catch(() => session.requestReferenceSpace('viewer'));
-      session.addEventListener('end', () => {
-        xrSession = null;
-        xrRefSpace = null;
-        btnEnterVR.textContent = 'ENTER QUEST VR';
-        requestAnimationFrame(desktopLoop);
-      });
+      step = 'starting the headset frame loop';
       session.requestAnimationFrame(xrLoop);
+      // Only now does the desktop loop stand down, so a failure above leaves the page running.
+      xrSession = session;
+      updateVrButton();
+      flashBanner('VR is running in the headset.', false);
     } catch (err) {
-      flashBanner('WebXR start failed: ' + err.message, true);
+      console.error('VR start failed while ' + step, err);
+      flashBanner(`VR failed while ${step}: ${err.name}: ${err.message}`, true, 20000);
+      // Without this the headset stays on a loading screen.
+      await session?.end().catch(() => {});
+    } finally {
+      xrStarting = false;
     }
   });
 
@@ -2157,6 +2200,12 @@ async function boot() {
     }
   }
 
+  let desktopFrame = 0;
+  function startDesktopLoop() {
+    cancelAnimationFrame(desktopFrame);
+    desktopFrame = requestAnimationFrame(desktopLoop);
+  }
+
   function desktopLoop(now) {
     if (xrSession) return;
     stepSimulation(now, null);
@@ -2211,7 +2260,7 @@ async function boot() {
     lastProjMatrix = mat4Mul(proj, mat4LookAt(eye, target, up));
     renderer.renderView(lastProjMatrix, eye, { x: 0, y: 0, width: w, height: h });
 
-    requestAnimationFrame(desktopLoop);
+    desktopFrame = requestAnimationFrame(desktopLoop);
   }
 
   function xrLoop(now, frame) {
@@ -2256,7 +2305,7 @@ async function boot() {
     }
   }
 
-  requestAnimationFrame(desktopLoop);
+  startDesktopLoop();
 }
 
 function clamp(v, lo, hi) {
