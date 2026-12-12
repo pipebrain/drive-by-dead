@@ -2093,6 +2093,16 @@ async function boot() {
     return { throttle, brake, steer, handbrake };
   }
 
+  // Left grip swaps build and drive. Polled in both modes: VR starts in build, where drive controls aren't read.
+  function pollXrModeToggle(xrInputSources) {
+    for (const src of xrInputSources || []) {
+      if (src.handedness !== 'left' || !src.gamepad) continue;
+      const pressed = !!src.gamepad.buttons[1]?.pressed;
+      if (pressed && !uiState._vrModeLatch) toggleBuildDrive();
+      uiState._vrModeLatch = pressed;
+    }
+  }
+
   function readDriveControls(xrInputSources, usbPadCtrl) {
     let throttle = (keys.has('w') || keys.has('arrowup')) ? 1 : 0;
     let brake = (keys.has('s') || keys.has('arrowdown')) ? 1 : 0;
@@ -2124,12 +2134,6 @@ async function boot() {
         } else if (src.handedness === 'left') {
           brake = Math.max(brake, gp.buttons[0]?.value || 0);
           if (gp.axes.length >= 4 && Math.abs(gp.axes[2]) > 0.1) steer = gp.axes[2];
-          if (gp.buttons[1]?.pressed && !uiState._vrModeLatch) {
-            uiState._vrModeLatch = true;
-            toggleBuildDrive();
-          } else if (!gp.buttons[1]?.pressed) {
-            uiState._vrModeLatch = false;
-          }
         }
       }
     }
@@ -2144,6 +2148,7 @@ async function boot() {
     const dt = Math.min(0.05, (now - lastTime) / 1000);
     lastTime = now;
     const usbPadCtrl = pollUsbGamepadFrame(dt);
+    pollXrModeToggle(xrInputs);
     accum += dt;
     const fixedDt = 1 / 120;
     const ticks = Math.floor(accum / fixedDt);
