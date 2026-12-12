@@ -119,6 +119,12 @@ button:focus-visible {
   padding: 5px 10px;
 }
 
+.btn-vr.unavailable {
+  background: transparent;
+  color: var(--ink);
+  border-color: var(--panel-border);
+}
+
 .btn-night.is-night {
   background: #171a36;
   border-color: #818cf8;
